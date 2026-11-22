@@ -1,0 +1,13 @@
+[project]
+name = "tailrisk"
+version = "0.0.1"
+description = "Comparing tail-risk measures (VaR, ES, HDI-based, Quantile CNN) on daily equity returns"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pandas", "scipy", "datasets", "pyarrow", "matplotlib", "arviz"]
+
+[project.optional-dependencies]
+dl = ["torch"]
+dev = ["pytest", "jupyter"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
