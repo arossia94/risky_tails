@@ -80,7 +80,7 @@ def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path |
             timings[f"{symbol}/{name}"] = round(time.perf_counter() - t0, 3)
 
     by_symbol = backtest.backtest_table(returns, forecasts, hdi_methods)
-    pooled = backtest.pooled_table(by_symbol)
+    pooled = backtest.pooled_table(by_symbol, forecasts)
     dm = backtest.dm_table(returns, forecasts)
     by_symbol.to_csv(bt_dir / "by_symbol.csv", index=False)
     pooled.to_csv(bt_dir / "pooled.csv", index=False)

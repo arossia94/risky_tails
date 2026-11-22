@@ -149,8 +149,10 @@ alpha applies (section 5).
 
 **Point count.** `k = ceil((1 - 2 alpha) n)`: 980 / 950 / 900 of 1000. arviz holds
 `floor(m n) + 1` points, one more when `m n` is an integer, which is the case here. With one alpha
-requested, the interval equals arviz's at the same count (tested). Whether to switch to arviz's
-count is still an open decision.
+requested, the interval equals arviz's at the same count (tested). The author kept `ceil` (decision
+of 2026-11-22): it excludes exactly `2 alpha n` points (20 / 50 / 100), so in the symmetric case about
+`alpha n` fall in each tail and the implied level is centred on alpha. arviz's count excludes
+`2 alpha n - 1`, which biases the level down by half a point (0.95% instead of 1% at alpha = 1%).
 
 **The reversal.** The population HDRs are nested: a smaller mass gives a subset. The *sample*
 shortest intervals need not be. Example with five points `0, 1/16 | 1, 9/8, 5/4`: the shortest

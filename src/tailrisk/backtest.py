@@ -107,6 +107,73 @@ def christoffersen_cc(viol: Iterable[int], alpha: float) -> tuple[float, float]:
 
 
 # ----------------------------------------------------------------------------------------------
+# Coverage against time-varying levels (HDI "implied level")
+# ----------------------------------------------------------------------------------------------
+
+
+def poisson_binomial_pmf(p: np.ndarray, kmax: int | None = None) -> np.ndarray:
+    """pmf of ``sum_t B_t``, ``B_t ~ Bernoulli(p_t)`` independent, on ``0..kmax`` (exact DP).
+
+    Recursion ``f_t[k] = (1 - p_t) f_{t-1}[k] + p_t f_{t-1}[k-1]``, truncated at ``kmax``. Only
+    additions of non-negative terms, so it is numerically stable (relative accuracy ~1e-15 for every
+    entry that does not underflow; entries that underflow are below 1e-300). Truncation at kmax
+    never contaminates lower entries. Cost O(n * kmax); with kmax ~ mean + 12 sd that is about
+    1e7 operations for n = 10,000 and levels up to 10%.
+    """
+    p = np.clip(np.asarray(p, dtype=float), 0.0, 1.0)
+    n = len(p)
+    kmax = n if kmax is None else min(int(kmax), n)
+    f = np.zeros(kmax + 1)
+    f[0] = 1.0
+    for pt in p:
+        if pt == 0.0:
+            continue
+        f[1:] = f[1:] * (1.0 - pt) + f[:-1] * pt
+        f[0] *= 1.0 - pt
+    return f
+
+
+def _pb_kmax(p: np.ndarray, x: int = 0) -> int:
+    mu, var = float(p.sum()), float((p * (1 - p)).sum())
+    return min(len(p), int(np.ceil(max(mu, x) + 12.0 * np.sqrt(var) + 10.0)))
+
+
+def poisson_binomial_two_sided_p(pmf: np.ndarray, x: int, rtol: float = 1e-7) -> float:
+    """Two-sided exact p-value: total probability of outcomes no more likely than the observed one.
+
+    ``p = sum_{k : f(k) <= f(x)} f(k)`` (the "minimum likelihood" definition, as in
+    ``scipy.stats.binomtest``; ``rtol`` guards against rounding ties). Well defined for any
+    discrete, possibly skewed distribution, and never smaller than ``f(x)``.
+    """
+    if x < 0 or x >= len(pmf):
+        return 0.0
+    thr = pmf[x] * (1.0 + rtol)
+    return float(min(1.0, pmf[pmf <= thr].sum() / pmf.sum()))
+
+
+def level_coverage_test(viol: np.ndarray, level: np.ndarray) -> dict:
+    """Coverage of realised violations against per-day predicted probabilities ``level_t``.
+
+    H0: ``I_t`` independent Bernoulli(level_t). Returns the mean level, expected count
+    ``sum level_t``, variance ``sum level_t (1 - level_t)``, the z statistic
+    ``(V - sum p) / sqrt(var)`` and the exact two-sided Poisson-binomial p-value.
+    """
+    p = np.clip(np.asarray(level, dtype=float), 0.0, 1.0)
+    v = np.asarray(viol, dtype=int)
+    ok = ~np.isnan(p)
+    p, v = p[ok], v[ok]
+    x = int(v.sum())
+    mu, var = float(p.sum()), float((p * (1 - p)).sum())
+    z = (x - mu) / np.sqrt(var) if var > 0 else np.nan
+    pval = poisson_binomial_two_sided_p(poisson_binomial_pmf(p, _pb_kmax(p, x)), x) if len(p) else np.nan
+    return {"level_mean": float(p.mean()) if len(p) else np.nan, "level_expected_viol": mu,
+            "level_var": var, "level_z": float(z), "level_p": pval}
+
+
+LEVEL_COLUMNS = ["level_mean", "level_expected_viol", "level_var", "level_z", "level_p"]
+_NO_LEVEL = {c: np.nan for c in LEVEL_COLUMNS}
+
+# ----------------------------------------------------------------------------------------------
 # Scoring rules
 # ----------------------------------------------------------------------------------------------
 
@@ -182,11 +249,12 @@ TABLE_COLUMNS = [
     "symbol", "method", "alpha", "is_hdi", "n", "violations", "rate", "rate_ci_low", "rate_ci_high",
     "alpha_in_ci", "rate_over_alpha", "kupiec_lr", "kupiec_p", "ind_lr", "ind_p", "cc_lr", "cc_p",
     "n00", "n01", "n10", "n11", "pinball", "fz0", "mean_var", "mean_es",
+    *LEVEL_COLUMNS,
 ]
 
 
 def _row_from_stats(symbol, method, alpha, is_hdi, n, x, counts, pinball, fz0, mean_var, mean_es,
-                    ci_level=0.95) -> dict:
+                    level=None, ci_level=0.95) -> dict:
     lo, hi = wilson_interval(x, n, ci_level)
     kup_lr, kup_p = kupiec_pof(x, n, alpha)
     ind_lr, ind_p = christoffersen_ind_from_counts(*counts)
@@ -201,6 +269,7 @@ def _row_from_stats(symbol, method, alpha, is_hdi, n, x, counts, pinball, fz0, m
         "cc_lr": cc_lr, "cc_p": float(stats.chi2.sf(cc_lr, 2)),
         "n00": counts[0], "n01": counts[1], "n10": counts[2], "n11": counts[3],
         "pinball": pinball, "fz0": fz0, "mean_var": mean_var, "mean_es": mean_es,
+        **(level if level is not None else _NO_LEVEL),
     }
 
 
@@ -217,8 +286,11 @@ def backtest_rows(returns: pd.Series, fc: pd.DataFrame, symbol: str, method: str
         if has_es and ("es", alpha) in fc.columns:
             fz = float(fz0_loss(returns, var, fc[("es", alpha)], alpha).mean())
             es_mean = float(fc[("es", alpha)].mean())
+        lev = None
+        if ("level", alpha) in fc.columns:  # only the diagnostic columns; never used in the losses
+            lev = level_coverage_test(v, fc[("level", alpha)].to_numpy())
         rows.append(_row_from_stats(symbol, method, float(alpha), is_hdi, len(v), int(v.sum()),
-                                    transition_counts(v), float(pin), fz, float(var.mean()), es_mean))
+                                    transition_counts(v), float(pin), fz, float(var.mean()), es_mean, lev))
     return rows
 
 
@@ -233,13 +305,18 @@ def backtest_table(returns_by_symbol: Mapping[str, pd.Series],
     return pd.DataFrame(rows, columns=TABLE_COLUMNS)
 
 
-def pooled_table(table: pd.DataFrame) -> pd.DataFrame:
+def pooled_table(table: pd.DataFrame,
+                 forecasts: Mapping[tuple[str, str], pd.DataFrame] | None = None) -> pd.DataFrame:
     """Pool across symbols per (method, alpha), from the per-symbol table.
 
     Violation counts and days are summed; Christoffersen uses the sum of within-symbol transition
     counts (no transition crosses a symbol boundary). Mean losses are weighted by n. The pooled
     Kupiec test treats symbols as independent, which cross-sectional correlation violates (the
     test over-rejects); read it as descriptive.
+
+    Level columns: mean level weighted by n, expected counts and variances summed, z from those sums.
+    The exact p-value needs the daily levels, so pass ``forecasts``: the per-symbol Poisson-binomial
+    pmfs are convolved (independence across symbols again assumed). Without ``forecasts`` it is NaN.
     """
     rows = []
     for (method, alpha), g in table.groupby(["method", "alpha"], sort=False):
@@ -250,8 +327,22 @@ def pooled_table(table: pd.DataFrame) -> pd.DataFrame:
             m = g[col].notna()
             return float(np.average(g.loc[m, col], weights=g.loc[m, "n"])) if m.any() else np.nan
 
+        lev = None
+        if g["level_mean"].notna().any():
+            gl = g[g["level_mean"].notna()]
+            mu, var = float(gl["level_expected_viol"].sum()), float(gl["level_var"].sum())
+            lev = {"level_mean": wmean("level_mean"), "level_expected_viol": mu, "level_var": var,
+                   "level_z": (float(gl["violations"].sum()) - mu) / np.sqrt(var) if var > 0 else np.nan,
+                   "level_p": np.nan}
+            if forecasts is not None:
+                pmf = np.ones(1)
+                for sym in gl["symbol"]:
+                    lv = forecasts[(sym, method)][("level", alpha)].to_numpy()
+                    lv = lv[~np.isnan(lv)]
+                    pmf = np.convolve(pmf, poisson_binomial_pmf(lv, _pb_kmax(lv)))
+                lev["level_p"] = poisson_binomial_two_sided_p(pmf, int(gl["violations"].sum()))
         rows.append(_row_from_stats("POOLED", method, alpha, bool(g["is_hdi"].any()), n, x, counts,
-                                    wmean("pinball"), wmean("fz0"), wmean("mean_var"), wmean("mean_es")))
+                                    wmean("pinball"), wmean("fz0"), wmean("mean_var"), wmean("mean_es"), lev))
     return pd.DataFrame(rows, columns=TABLE_COLUMNS)
 
 

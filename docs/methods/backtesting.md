@@ -91,21 +91,55 @@ constant unconditional quantile also passes Kupiec. A **scoring rule** compares 
 - Many pairs and alphas are tested; p-values are not adjusted for multiplicity.
 
 ## Reading the HDI rows
-The HDI methods report the lower end of the highest-density region with mass `1 - alpha` (a 5% VaR is the
-95% HDI). That is **not** the alpha-quantile in general: for a symmetric unimodal density it is the
-`alpha/2` quantile, so the expected violation rate is around `alpha/2`, not alpha. The author wants to see the
-actual rate, so for every method:
+The HDI-VaR at level alpha is the lower end of the highest-density region with mass `1 - 2 alpha` (a 5% VaR
+is the 90% HDI, see `docs/engine_spec.md`). For a symmetric unimodal density that is the alpha-quantile, but
+in general it is not: when the density is skewed or has a lower-tail mode, the mass below the bound differs
+from alpha (it lies in `[0, 2 alpha]`). The author wants to see the actual rate, so every method, HDI or not,
+gets the same treatment, and HDI rows get one extra diagnostic.
 
-- `rate` is the empirical violation rate with its 95% Wilson interval (`rate_ci_low`, `rate_ci_high`),
-  and `rate_over_alpha = rate / alpha` shows the ratio directly.
-- The Kupiec and Christoffersen tests are still run against the nominal alpha. For HDI rows a rejection is
-  expected and means "this is not an alpha-quantile". It is not a bug.
-- `alpha_in_ci` is True if alpha is inside the Wilson interval. `is_hdi` marks the HDI methods (set by
-  `run.py` for names that begin with `hdi`; override through `run(..., hdi_methods=[...])`).
-- Pinball loss is evaluated at alpha, so HDI rows pay for being an off-level quantile. Read the pinball
-  and DM comparison with that in mind: it asks "which is a better alpha-quantile".
-- If the HDI rate is stable across symbols and alphas, that is the interesting result: report the rate
-  itself and not the p-value.
+**Scored at nominal alpha (all methods).**
+- `rate` is the empirical violation rate with its 95% Wilson interval (`rate_ci_low`, `rate_ci_high`);
+  `rate_over_alpha = rate / alpha` shows the ratio directly. `alpha_in_ci` is True if alpha is in the interval.
+- Kupiec, Christoffersen and conditional coverage run against the nominal alpha. For an HDI row a rejection
+  means "this bound is not an alpha-quantile". That is a finding about the bound, not a bug.
+- Pinball, FZ0 and Diebold-Mariano use only `var` / `es` at nominal alpha. They ask "which forecast is the
+  better alpha-quantile", so an HDI bound pays if its true level differs from alpha. The `level` measure never
+  enters them (tested).
+- `is_hdi` marks HDI methods (set by `run.py` for names beginning with `hdi`; override with
+  `run(..., hdi_methods=[...])`).
+
+**Implied-level test (rows whose frame has a `level` measure).** On day t the HDI model says "the probability
+that tomorrow's return falls below my bound is `p_t`" (`level_t`, the model's own predictive mass below the
+bound). The question is whether the realised violations are consistent with those probabilities.
+- Null: `I_t` independent Bernoulli(`p_t`), with `p_t` different each day. The count `V = sum I_t` is then
+  Poisson-binomial, with mean `sum p_t` and variance `sum p_t (1 - p_t)`.
+- `level_z = (V - sum p_t) / sqrt(sum p_t (1 - p_t))` is a standardised excess (positive: more violations than
+  the model implied). Approximately N(0, 1) for large n. Only a descriptive size; the p-value is the exact one.
+- `level_p` is the exact two-sided p-value: the total probability of all counts k whose probability
+  `f(k)` is not larger than `f(V)`, i.e. `p = sum_{k: f(k) <= f(V)} f(k)` (as in `scipy.stats.binomtest`). For
+  a discrete, possibly skewed law, "two-sided" has no canonical definition (doubling the smaller tail is the
+  main alternative; it can exceed 1); this one is "how surprising is V, in probability terms", is never below
+  `f(V)`, and reduces to the usual exact binomial test when all `p_t` are equal.
+- Computation: the exact DP recursion `f_t[k] = (1 - p_t) f_{t-1}[k] + p_t f_{t-1}[k-1]`, truncated at
+  `mean + 12 sd` (or V if larger). It adds non-negative numbers only, so it is stable, and underflowing entries
+  are below 1e-300. About 0.1 s for 10,000 days. (The DFT of the characteristic function is equally exact
+  but has absolute error ~1e-16 on every entry, which blurs very small tail probabilities.)
+- **How it differs from Kupiec.** Kupiec asks "is the violation rate equal to the fixed number alpha?". This
+  test asks "is the violation count what the model itself predicted, day by day?". For a correct
+  alpha-quantile `p_t = alpha` and the two coincide (it is then the exact binomial test). For an HDI bound they
+  answer different questions: a method can fail Kupiec (its rate is 0.7 alpha because that is what an HDI does)
+  and pass the level test (the model knew that), or the other way round (the model's predictive density is
+  miscalibrated in the tail).
+- **Reading a row.** Compare `rate` with `level_mean` (the average implied rate) and `violations` with
+  `level_expected_viol`. If `level_p` is large and `kupiec_p` small, the HDI bound is a consistent but
+  different-level bound: the actual rate (`rate`, with its CI) is the quantity to report. If `level_p` is
+  small, the predictive distribution is wrong in the lower tail, whatever alpha says. If `level_z < 0`, the
+  model over-predicted its own violations (too cautious), and `> 0` means it was too aggressive.
+- Power and caveats: the test uses days as independent, and the realised path is not (volatility clusters),
+  so it can over-reject like Kupiec; the Christoffersen columns remain the check on clustering. The levels are
+  estimated from a window, so they carry estimation error that the test ignores. The pooled row convolves the
+  per-symbol exact distributions and assumes independence across symbols, so treat its p-value as descriptive.
+- Methods without `level` have these five columns empty (NaN).
 
 ## Output files (`reports/backtest/`)
 `by_symbol.csv` (one row per symbol, method, alpha), `pooled.csv` (same columns, `symbol = POOLED`, one row
@@ -131,9 +165,15 @@ per method and alpha), `dm_pairwise.csv`, `manifest.json`. Forecasts: `reports/f
 | `pinball` | mean pinball loss of `-VaR` at alpha |
 | `fz0` | mean FZ0 loss, empty without an ES column |
 | `mean_var`, `mean_es` | average forecast VaR and ES (positive losses) |
+| `level_mean` | mean implied level `mean_t level_t`; NaN without a `level` measure (all `level_*` columns) |
+| `level_expected_viol` | expected violation count `sum_t level_t` |
+| `level_var` | `sum_t level_t (1 - level_t)`, the variance of the count under the level null |
+| `level_z` | `(violations - level_expected_viol) / sqrt(level_var)` |
+| `level_p` | exact two-sided Poisson-binomial p-value (probability of all counts no more likely than the observed) |
 
 Pooled rows sum `n`, `violations` and the transition counts across symbols and weight mean losses by `n`.
-The pooled tests treat symbols as independent; cross-sectional correlation (common crashes) makes them
+Pooled level columns: `level_mean` weighted by `n`, expected counts and variances summed, `level_p` from
+the convolution of the per-symbol exact distributions. The pooled tests treat symbols as independent; cross-sectional correlation (common crashes) makes them
 reject too often, so treat pooled p-values as descriptive.
 
 ### `dm_pairwise.csv`

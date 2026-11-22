@@ -244,3 +244,124 @@ def test_no_es_gives_nan_fz0():
     fc = f["a"][["var"]]
     t = bt.backtest_table({"S": r}, {("S", "m"): fc})
     assert t["fz0"].isna().all() and t["pinball"].notna().all()
+
+
+# ---- Implied-level coverage (Poisson-binomial) ----------------------------------------------
+
+def _level_frame(n, seed, levels=(0.01, 0.05), h0=True):
+    """Frame with known time-varying levels. Returns come from the level model if h0."""
+    rng = np.random.default_rng(seed)
+    idx = _idx(n)
+    cols, r = {}, pd.Series(np.zeros(n), index=idx)
+    base = 1.0 + 0.0 * np.arange(n)
+    for al in levels:
+        p = al * (0.2 + 1.8 * rng.random(n))  # in [0.2 al, 2 al]
+        cols[("level", al)] = p
+        cols[("var", al)] = base
+        cols[("es", al)] = base * 1.2
+    fc = pd.DataFrame(cols, index=idx)
+    fc.columns = pd.MultiIndex.from_tuples(fc.columns, names=["measure", "alpha"])
+    return fc, rng
+
+
+def test_poisson_binomial_pmf_matches_brute_force():
+    p = np.array([0.1, 0.5, 0.3, 0.9, 0.02])
+    import itertools
+    ref = np.zeros(len(p) + 1)
+    for bits in itertools.product([0, 1], repeat=len(p)):
+        b = np.array(bits)
+        ref[b.sum()] += np.prod(np.where(b == 1, p, 1 - p))
+    assert bt.poisson_binomial_pmf(p) == pytest.approx(ref, abs=1e-15)
+    # truncation does not change the retained entries
+    assert bt.poisson_binomial_pmf(p, 2) == pytest.approx(ref[:3], abs=1e-15)
+    # reduces to the binomial for constant p
+    assert bt.poisson_binomial_pmf(np.full(50, 0.07)) == pytest.approx(stats.binom.pmf(np.arange(51), 50, 0.07), abs=1e-14)
+
+
+def test_two_sided_p_matches_binomtest_and_simulation():
+    n, p0 = 80, 0.06
+    pmf = bt.poisson_binomial_pmf(np.full(n, p0))
+    for x in (0, 2, 5, 9, 15):
+        assert bt.poisson_binomial_two_sided_p(pmf, x) == pytest.approx(
+            stats.binomtest(x, n, p0).pvalue, rel=1e-6)
+    # genuinely heterogeneous case: compare with a Monte Carlo estimate of P(f(K) <= f(x))
+    rng = np.random.default_rng(3)
+    p = rng.uniform(0.0, 0.2, 60)
+    pmf = bt.poisson_binomial_pmf(p)
+    sims = (rng.random((200_000, 60)) < p).sum(axis=1)
+    for x in (1, 5, 8, 14):
+        mc = (pmf[sims] <= pmf[x] * (1 + 1e-7)).mean()
+        assert bt.poisson_binomial_two_sided_p(pmf, x) == pytest.approx(mc, abs=0.004)
+
+
+def test_two_sided_p_edge_and_extreme():
+    assert bt.level_coverage_test(np.zeros(10, int), np.zeros(10))["level_p"] == pytest.approx(1.0)
+    assert np.isnan(bt.level_coverage_test(np.zeros(10, int), np.zeros(10))["level_z"])
+    out = bt.level_coverage_test(np.ones(200, int), np.full(200, 0.01))
+    assert 0.0 <= out["level_p"] < 1e-100 and np.isfinite(out["level_z"])
+
+
+def test_level_test_size_under_h0():
+    n, reps = 2000, 400
+    rng = np.random.default_rng(11)
+    p = 0.05 * (0.2 + 1.8 * rng.random(n))
+    rej = []
+    for _ in range(reps):
+        v = (rng.random(n) < p).astype(int)
+        rej.append(bt.level_coverage_test(v, p)["level_p"] < 0.05)
+    rate = np.mean(rej)
+    # exact test on a discrete law is conservative; mean 100 so close to 5% from below
+    assert 0.02 <= rate <= 0.08
+    # and power: realised rate 1.5x the implied one is rejected almost always
+    v = (rng.random((50, n)) < 1.5 * p).astype(int)
+    assert np.mean([bt.level_coverage_test(x, p)["level_p"] < 0.05 for x in v]) > 0.95
+
+
+def test_level_columns_in_table_and_ignored_by_losses():
+    fc, rng = _level_frame(3000, 5)
+    r = pd.Series(np.zeros(3000), index=fc.index)
+    # returns violate with prob level_t (var = 1, so set r = -2 on violation days, else 0)
+    for al in (0.01, 0.05):
+        pass
+    viol = {al: rng.random(3000) < fc[("level", al)].to_numpy() for al in (0.01, 0.05)}
+    # one return series cannot violate at both alphas with different draws; use alpha 0.05 draws and
+    # give the 0.01 VaR a different value so its violations are a subset
+    fc[("var", 0.01)] = 3.0
+    r[:] = np.where(viol[0.05], -2.0, 0.0)
+    t = bt.backtest_table({"S": r}, {("S", "m"): fc})
+    row = t[t.alpha == 0.05].iloc[0]
+    assert row["level_mean"] == pytest.approx(fc[("level", 0.05)].mean())
+    assert row["level_expected_viol"] == pytest.approx(fc[("level", 0.05)].sum())
+    assert row["violations"] == viol[0.05].sum()
+    z = (row["violations"] - row["level_expected_viol"]) / np.sqrt(row["level_var"])
+    assert row["level_z"] == pytest.approx(z) and 0 <= row["level_p"] <= 1
+    # level columns never enter the losses / DM
+    base = fc.drop(columns="level", level=0)
+    t0 = bt.backtest_table({"S": r}, {("S", "m"): base})
+    cols = [c for c in bt.TABLE_COLUMNS if c not in bt.LEVEL_COLUMNS]
+    pd.testing.assert_frame_equal(t[cols], t0[cols])
+    fc2 = fc.copy()
+    fc2[[c for c in fc2.columns if c[0] == "level"]] = 0.123
+    t2 = bt.backtest_table({"S": r}, {("S", "m"): fc2})
+    pd.testing.assert_frame_equal(t[["pinball", "fz0", "kupiec_p"]], t2[["pinball", "fz0", "kupiec_p"]])
+    d1 = bt.dm_table({"S": r}, {("S", "m"): fc, ("S", "k"): base})
+    d2 = bt.dm_table({"S": r}, {("S", "m"): base, ("S", "k"): base})
+    pd.testing.assert_frame_equal(d1, d2)
+    pooled = bt.pooled_table(t, {("S", "m"): fc})
+    assert pooled.loc[pooled.alpha == 0.05, "level_p"].iloc[0] == pytest.approx(row["level_p"])
+
+
+def test_level_columns_nan_without_level():
+    r, f = _forecasts()
+    t = bt.backtest_table({"S": r}, {("S", "m"): f["a"]})
+    assert t[bt.LEVEL_COLUMNS].isna().all().all()
+    assert bt.pooled_table(t)[bt.LEVEL_COLUMNS].isna().all().all()
+
+
+def test_level_test_speed_10000_days():
+    import time
+    p = 0.1 * np.random.default_rng(0).random(10_000)
+    v = (np.random.default_rng(1).random(10_000) < p).astype(int)
+    t0 = time.perf_counter()
+    bt.level_coverage_test(v, p)
+    assert time.perf_counter() - t0 < 5.0

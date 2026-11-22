@@ -72,8 +72,8 @@ The module was first built with mass `1 - alpha`. Update it to the revised defin
 classes, docstrings, `hdr`), the tests (known answers above; the symmetric case now matches the alpha
 quantile), the explainer (rewrite the mapping section: equality with VaR in the symmetric case, the
 `[0, 2 alpha]` bound on the tail mass, the direction of the skew effect, and what this means for scoring
-at nominal alpha), and regenerate `docs/methods/img/hdi_cases.png`. Keep the point-count rule as it is
-unless told otherwise.
+at nominal alpha), and regenerate `docs/methods/img/hdi_cases.png`. Keep the point-count rule `ceil(m n)`
+(the author's decision; see `docs/engine_spec.md`).
 
 Also add the measure `"level"` to both classes (`measures = ("var", "es", "level")`; see "Implied level"
 in `docs/engine_spec.md`): the model's own mass below the bound, per day and alpha. EmpiricalHDI: the share

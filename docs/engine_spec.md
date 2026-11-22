@@ -105,6 +105,9 @@ class RiskModel(ABC):
   fix, because the window is fixed at `config.WINDOW` for all methods and a longer one trades this for
   non-stationarity. Instead, EmpiricalHDI uses nested intervals (each searched inside the previous, larger
   one), which are monotone at any n. KDEHDI is nested by construction.
+- **Point count of the empirical HDI** (author's decision, 2026-11-22): `k = ceil(m n)`, not arviz's
+  `floor(m n) + 1`. It excludes exactly `2 alpha n` points, so the implied level is centred on alpha in the
+  symmetric case; arviz's count would bias it down by `1 / (2n)`.
 
 ## Outputs
 - Forecasts: `reports/forecasts/<symbol>/<method>.parquet`

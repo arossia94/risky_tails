@@ -76,3 +76,19 @@ def test_unimportable_methods_are_skipped_with_warning():
         models = run.instantiate(["definitely_not_registered"])
     assert models == {}
     assert any("skipping" in str(x.message) for x in w)
+
+
+@needs_data
+def test_real_hdi_methods_produce_level_columns(tmp_path):
+    pytest.importorskip("tailrisk.methods.hdi")
+    from tailrisk import methods
+    names = [n for n in ("hdi_empirical", "hdi_kde") if n in methods.available()]
+    if not names:
+        pytest.skip("no HDI methods registered")
+    res = run.main(["--symbols", SYMBOL, "--methods", *names, "--reports-dir", str(tmp_path),
+                    "--window", "250", "--start", "2017-01-01", "--end", "2019-12-31"])
+    t = res["by_symbol"]
+    assert set(t.method) == set(names)
+    assert t[backtest.LEVEL_COLUMNS].notna().all().all()
+    assert (t["level_mean"] <= 2 * t["alpha"]).all() and t["level_p"].between(0, 1).all()
+    assert res["pooled"][backtest.LEVEL_COLUMNS].notna().all().all()
