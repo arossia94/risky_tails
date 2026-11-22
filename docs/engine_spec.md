@@ -42,7 +42,7 @@ notebooks/overview.ipynb   the self-explanatory dashboard
 ```python
 class RiskModel(ABC):
     name: str
-    measures: tuple[str, ...]        # subset of ("var", "es"); "var" mandatory
+    measures: tuple[str, ...]        # subset of ("var", "es", "level"); "var" mandatory
     refit_every: int = 1             # default refit period (days)
     train_window: int | None = None  # len of array given to fit (None = engine window)
     lookback: int | None = None      # len of array given to predict (None = engine window)
@@ -84,12 +84,27 @@ class RiskModel(ABC):
 4. Known-answer tests specific to the method.
 
 ## HDI bound (decided by the author)
-- The bound at level `alpha` is the **lower end of the highest-density region with mass `m = 1 - alpha`**
-  of the predictive return distribution. A 5% VaR is compared with the 95% HDI.
-- It is reported in the `"var"` column as `-lower_bound`, so the backtest treats it like any VaR. It is not
-  a tail quantile: for a symmetric unimodal density the 95% HDI lower bound equals the 2.5% quantile. The
-  backtest reports its empirical violation rate next to `alpha` and does not assume they match.
+- The **HDI-VaR** at level `alpha` is the **lower end of the highest-density region with mass
+  `m = 1 - 2 alpha`** of the predictive return distribution. A 5% VaR is compared with the 90% HDI.
+  (Revised by the author on 2026-11-22; it was `m = 1 - alpha`.) Requires `alpha < 0.5`.
+- It is reported in the `"var"` column as `-lower_bound`. For a symmetric unimodal density it equals the
+  alpha-quantile exactly; for a skewed or multimodal one it does not. The predictive mass below the bound
+  always lies in `[0, 2 alpha]` (the region excludes mass `2 alpha` in total).
+- It is scored at the nominal `alpha` with the same tests and losses as every other VaR. The backtest also
+  reports its empirical violation rate and does not assume it equals `alpha`.
+- **Implied level** (author's decision, 2026-11-22): HDI methods also report the measure `"level"`, the
+  model's own predictive mass below the bound, `P(r < lower_bound)`, per day and per alpha (for EmpiricalHDI
+  the share of window points below the bound; for KDEHDI the KDE CDF at the bound). It lies in `[0, 2 alpha]`.
+  The backtest uses it as a diagnostic: the mean implied level, the expected violation count
+  `sum_t level_t`, and a coverage test of the realized violations against these time-varying levels.
 - If the region is a union of disjoint intervals (multimodal density), the bound is the lowest endpoint.
+- **Ordering of the empirical HDI** (author's decision, 2026-11-22). The plain sample shortest interval
+  is not nested across masses for finite n, so its VaR can reverse in alpha (about 0.1% of t3 windows with
+  n = 1000, by up to ~2e-3). This is a finite-sample effect: the sample HDI converges to the population
+  HDR, which is nested, so a larger window makes it rarer and smaller. A larger window is not used as the
+  fix, because the window is fixed at `config.WINDOW` for all methods and a longer one trades this for
+  non-stationarity. Instead, EmpiricalHDI uses nested intervals (each searched inside the previous, larger
+  one), which are monotone at any n. KDEHDI is nested by construction.
 
 ## Outputs
 - Forecasts: `reports/forecasts/<symbol>/<method>.parquet`

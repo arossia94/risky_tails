@@ -38,6 +38,15 @@ their modules exist and their tests pass.
 7. **HDI handling**: test every method against its nominal alpha, but always also report the empirical
    violation rate with a binomial (Wilson) confidence interval. For HDI methods, do not assume the expected
    rate equals alpha. The author wants to see the actual rate.
+   **Revision (2026-11-22): implied level.** A forecast frame may carry a `"level"` measure (HDI methods:
+   the model's own predictive probability of a violation on each day; see "Implied level" in
+   `docs/engine_spec.md`). When present, add to that row: the mean implied level, the expected violation
+   count `sum_t level_t`, and a coverage test of the realized violations against the time-varying levels
+   (H0: the violation indicators are independent Bernoulli(level_t), so the count is Poisson-binomial):
+   the z statistic `(V - sum p_t) / sqrt(sum p_t (1 - p_t))` and an exact two-sided Poisson-binomial
+   p-value. Leave these columns NaN for methods without `"level"`. Pinball, FZ0 and DM still use only
+   `"var"`/`"es"` at nominal alpha; make sure the `"level"` columns never enter them. Test it on a
+   synthetic frame with known time-varying levels (rejection rate near the test size under H0).
 8. Tables: one row per (symbol, method, alpha) with n, violations, rate, its CI, the LR stats, p-values,
    and the mean losses. Add a pooled-across-symbols view and a DM pairwise table. The plots and the report
    read these CSVs, so keep the column names stable and document them in the explainer.

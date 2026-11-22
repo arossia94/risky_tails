@@ -26,8 +26,10 @@ backtests, credit-default models.
   yfinance), daily, split- and dividend-adjusted closes, pinned to the commit in `tailrisk.data.REVISION`.
 - **Universe and period**: `src/tailrisk/config.py`. That's 14 US large caps from 1980, QQQ, and 5 DAX
   names from 1996-98, through 2026-11-13. Daily log returns, window 1000, alphas 1% / 2.5% / 5%.
-- **HDI mapping**: the bound at level alpha is the lower end of the HDI with mass `1 - alpha` (5% VaR
-  maps to the 95% HDI). Its violation rate is reported, never assumed equal to alpha.
+- **HDI-VaR** (revised by the author on 2026-11-22): the HDI-VaR at level alpha is the lower end of the HDI
+  with mass `1 - 2 alpha` (5% VaR maps to the 90% HDI). For a symmetric unimodal density it equals the
+  alpha-quantile; departures measure asymmetry or multimodality. The mass below the bound is in `[0, 2 alpha]`.
+  It is scored at the nominal alpha like any VaR, and its empirical violation rate is reported.
 - **Architecture**: every risk method is an independent module on a common engine (see below).
 
 ## Architecture and rules

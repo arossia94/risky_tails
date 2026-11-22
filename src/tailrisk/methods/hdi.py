@@ -1,22 +1,27 @@
-"""HDI bound: the lower end of the highest-density region (HDR) of the window's returns.
+"""HDI-VaR: the lower end of the highest-density region (HDR) of the window's returns.
 
-The bound at level ``alpha`` is the lowest point of the HDR with mass ``m = 1 - alpha``
-(``docs/engine_spec.md``, "HDI bound"). It is reported in the ``"var"`` column as
-``-lower_bound``, so the backtest treats it like a VaR. It is *not* the alpha-quantile: for a
-symmetric unimodal density it is the alpha/2 quantile. See ``docs/methods/hdi_bound.md``.
+The HDI-VaR at level ``alpha`` is minus the lowest point of the HDR with mass
+``m = 1 - 2 alpha`` (``docs/engine_spec.md``, "HDI bound"; revised by the author on 2026-11-22,
+it was ``1 - alpha``). For a symmetric unimodal density it equals the alpha-quantile VaR. In
+general the mass below the bound lies in ``[0, 2 alpha]``. See ``docs/methods/hdi_bound.md``.
 
 Two estimators:
 
 - :class:`EmpiricalHDI`: the sample HDI, the shortest interval holding ``ceil(m * n)`` of the
   ``n`` sorted window points (arviz's ``method="nearest"`` up to the count, see
-  :func:`hdi_count`). Always one interval.
+  :func:`hdi_count`), made nested across the requested alphas (author's decision 1b).
+  Always one interval.
 - :class:`KDEHDI`: a Gaussian KDE of the window, evaluated on a grid. Its HDR
   ``{x : f(x) >= c}`` can be a union of intervals, and the bound is the lowest endpoint. This
   is the variant that can react to a secondary lower-tail mode.
 
-Both also report ``"es"`` = ``-E[r | r <= lower_bound]`` under the same distribution: the
-expected loss on a day that breaches the bound. It is the ES at level ``p = P(r <= bound)``,
-not at ``alpha``; see the explainer before scoring it.
+Measures, per alpha:
+
+- ``"var"``: ``-lower_bound``.
+- ``"es"``: ``-E[r | r <= lower_bound]`` under the same distribution, the expected loss on a day
+  that breaches the bound.
+- ``"level"``: the model's own mass below the bound, ``P(r < lower_bound)``, in ``[0, 2 alpha]``.
+  EmpiricalHDI: share of window points strictly below the bound. KDEHDI: exact KDE CDF.
 
 Credit: the HDR machinery adapts the author's HDI code in ``LucaMantani/new_smefit``, PR #137
 "HDI credible intervals" (https://github.com/LucaMantani/new_smefit/pull/137, merge commit
@@ -54,41 +59,77 @@ def hdi_count(n: int, mass: float) -> int:
     return min(max(k, 1), n)
 
 
+def _check_alphas(alphas: Sequence[float]) -> None:
+    if not all(0.0 < a < 0.5 for a in alphas):
+        raise ValueError("the HDI-VaR needs 0 < alpha < 0.5 (mass 1 - 2 alpha)")
+
+
+def sample_hdi(s: np.ndarray, alphas: Sequence[float], nested: bool = True) -> dict[float, np.ndarray]:
+    """Start index ``i`` of the sample HDI ``[s_i, s_{i+k-1}]`` of mass ``1 - 2 alpha`` per row.
+
+    ``s``: sorted windows, shape (rows, n), ascending along axis 1. ``k = ceil((1 - 2 alpha) n)``
+    (:func:`hdi_count`). Ties in width go to the leftmost interval (``argmin``), as in arviz.
+
+    ``nested=False``: each interval is the plain shortest one. With finite n these need not be
+    nested, so the lower end can rise as alpha falls.
+
+    ``nested=True`` (what :class:`EmpiricalHDI` uses): alphas are taken ascending (masses
+    descending). The largest-mass interval is the plain shortest one; each next interval is the
+    shortest one with its point count inside the previous interval. Nested by construction, so
+    the HDI-VaR is non-increasing in alpha. The result at one alpha then depends on the other
+    alphas requested.
+    """
+    rows, n = s.shape
+    starts: dict[float, np.ndarray] = {}
+    lo = np.zeros(rows, dtype=np.int64)  # allowed start indices: lo .. hi (inclusive)
+    prev_k = n
+    for a in sorted(alphas):
+        k = hdi_count(n, 1.0 - 2.0 * a)
+        widths = s[:, k - 1:] - s[:, : n - k + 1]  # interval [s_i, s_{i+k-1}] holds k points
+        if nested:
+            idx = np.arange(n - k + 1)[None, :]
+            hi = lo + (prev_k - k)  # the k-interval must end at or before the previous end
+            widths = np.where((idx >= lo[:, None]) & (idx <= hi[:, None]), widths, np.inf)
+        i = np.argmin(widths, axis=1)
+        starts[a] = i
+        if nested:
+            lo, prev_k = i, k
+    return starts
+
+
 def _empirical_bounds(s: np.ndarray, alphas: Sequence[float]) -> dict[Key, np.ndarray]:
-    """VaR/ES columns from sorted windows ``s`` of shape (rows, n), ascending along axis 1.
+    """VaR/ES/level columns from sorted windows ``s`` (rows, n) of the nested sample HDI.
 
     One code path for the 1-row loop and the many-row fast path, so they agree to the bit.
     """
+    _check_alphas(alphas)
     n = s.shape[1]
+    rows = np.arange(s.shape[0])
     out: dict[Key, np.ndarray] = {}
-    for a in alphas:
-        k = hdi_count(n, 1.0 - a)
-        widths = s[:, k - 1:] - s[:, : n - k + 1]  # interval [s_i, s_{i+k-1}] holds k points
-        i = np.argmin(widths, axis=1)  # first shortest, as arviz
-        low = s[np.arange(s.shape[0]), i]
+    for a, i in sample_hdi(s, alphas, nested=True).items():
+        low = s[rows, i]
         mask = s <= low[:, None]  # holds s_i, so never empty
         out[("var", a)] = -low
         out[("es", a)] = -(s * mask).sum(axis=1) / mask.sum(axis=1)
+        out[("level", a)] = (s < low[:, None]).sum(axis=1) / n
     return out
 
 
 class EmpiricalHDI(RiskModel):
-    """Sample HDI of the rolling window.
+    """Nested sample HDI of the rolling window.
 
-    The HDI of mass ``m = 1 - alpha`` is the shortest interval ``[s_i, s_{i+k-1}]`` between
+    The HDI of mass ``m = 1 - 2 alpha`` is the shortest interval ``[s_i, s_{i+k-1}]`` between
     sorted window points holding ``k = ceil(m * n)`` of them (:func:`hdi_count`); the bound is
-    ``s_i``. It is the estimator of the shortest-interval HDI, unimodal by construction. Ties in
-    width go to the leftmost interval (``argmin``), as in arviz.
+    ``s_i``. Unimodal by construction. Across the requested alphas the intervals are nested
+    (:func:`sample_hdi` with ``nested=True``): the largest-mass one is the plain shortest
+    interval, each smaller one is the shortest inside the previous one.
 
-    ES is ``-mean(window points <= bound)``.
-
-    Not nested in ``m``: the shortest interval with more points need not contain the shorter
-    one, so the bound can rise when ``alpha`` falls. See the explainer for how often this
-    happens on real data. Nothing is clipped.
+    ES is ``-mean(window points <= bound)``; level is the share of window points ``< bound``,
+    at most ``(n - k) / n <= 2 alpha``.
     """
 
     name = "hdi_empirical"
-    measures = ("var", "es")
+    measures = ("var", "es", "level")
     refit_every = 1  # fit only sorts the window
 
     def fit(self, train: np.ndarray, rng: np.random.Generator) -> Any:
@@ -261,14 +302,15 @@ def _pieces(x0: float, dx: float, f: np.ndarray, c: float) -> list[tuple[float, 
             for s, e in zip(starts, stops)]
 
 
-def _kde_es(x: np.ndarray, h: np.ndarray, bound: np.ndarray) -> np.ndarray:
-    """``-E[r | r <= bound]`` under the exact Gaussian KDE (a mixture of normals), per row."""
+def _kde_tail(x: np.ndarray, h: np.ndarray, bound: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``(-E[r | r <= bound], P(r < bound))`` under the exact Gaussian KDE (a mixture of
+    normals), per row: the ES and the implied level, not taken from the grid."""
     z = (bound[:, None] - x) / h[:, None]
     cdf = ndtr(z)
     pdf = np.exp(-0.5 * z * z) / _SQRT_2PI
     tail = cdf.sum(axis=1)
     partial = (x * cdf - h[:, None] * pdf).sum(axis=1)
-    return -partial / tail
+    return -partial / tail, tail / x.shape[1]
 
 
 class KDEHDI(RiskModel):
@@ -277,15 +319,16 @@ class KDEHDI(RiskModel):
     The density ``f`` is a Gaussian KDE (bandwidth rule ``bandwidth``) evaluated on a uniform
     grid of ``grid_size`` points spanning the window plus ``pad`` bandwidths on each side
     (:func:`kde_grid`). Between grid points ``f`` is taken as linear. The level ``c`` solves
-    ``mass({f >= c}) = 1 - alpha`` exactly for that piecewise-linear density
+    ``mass({f >= c}) = 1 - 2 alpha`` exactly for that piecewise-linear density
     (:func:`_mass_curve`), and the bound is the lowest point of ``{f >= c}``. The region may
     be several intervals; :func:`kde_hdr` returns them.
 
-    The bound is non-increasing in ``m = 1 - alpha`` by construction: a lower level gives a
+    The bound is non-increasing in ``alpha`` by construction: a lower level gives a
     larger region (level sets are nested), so its lowest point can only move down. Pieces
     merging as ``c`` falls does not break this.
 
-    ES is ``-E[r | r <= bound]`` under the exact (ungridded) KDE.
+    ES is ``-E[r | r <= bound]`` and level is ``P(r < bound)``, both under the exact (ungridded)
+    KDE. The level is in ``[0, 2 alpha]`` up to the grid error (about 1e-6).
 
     Parameters
     ----------
@@ -301,7 +344,7 @@ class KDEHDI(RiskModel):
     """
 
     name = "hdi_kde"
-    measures = ("var", "es")
+    measures = ("var", "es", "level")
     refit_every = 1
 
     def __init__(self, bandwidth: str | float = "silverman", grid_size: int = 2048, pad: float = 6.0,
@@ -322,12 +365,13 @@ class KDEHDI(RiskModel):
 
     @staticmethod
     def _bounds(d: dict[str, np.ndarray], alphas: Sequence[float]) -> dict[Key, np.ndarray]:
+        _check_alphas(alphas)
         curve = _mass_curve(d["dx"], d["f"])
         out: dict[Key, np.ndarray] = {}
         for a in alphas:
-            low = _lowest_crossing(d["x0"], d["dx"], d["f"], _levels(curve, 1.0 - a))
+            low = _lowest_crossing(d["x0"], d["dx"], d["f"], _levels(curve, 1.0 - 2.0 * a))
             out[("var", a)] = -low
-            out[("es", a)] = _kde_es(d["x"], d["h"], low)
+            out[("es", a)], out[("level", a)] = _kde_tail(d["x"], d["h"], low)
         return out
 
     def fit(self, train: np.ndarray, rng: np.random.Generator) -> Any:
@@ -342,9 +386,10 @@ class KDEHDI(RiskModel):
         return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
 
     def region(self, window: np.ndarray, alpha: float) -> tuple[list[tuple[float, float]], float]:
-        """The HDR pieces ``[(low, high), ...]`` of mass ``1 - alpha`` and the level ``c``."""
+        """The HDR pieces ``[(low, high), ...]`` of mass ``1 - 2 alpha`` and the density level ``c``."""
+        _check_alphas([alpha])
         d = self._density(np.asarray(window)[None, :])
-        c = float(_levels(_mass_curve(d["dx"], d["f"]), 1.0 - alpha)[0])
+        c = float(_levels(_mass_curve(d["dx"], d["f"]), 1.0 - 2.0 * alpha)[0])
         return _pieces(float(d["x0"][0]), float(d["dx"][0]), d["f"][0], c), c
 
 

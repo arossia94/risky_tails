@@ -12,7 +12,9 @@ from typing import Any, Sequence
 
 import numpy as np
 
-MEASURES = ("var", "es")
+# "level": the model's own predictive probability P(r < -VaR_alpha), for methods whose VaR is not the
+# alpha-quantile by construction (the HDI-VaR). Unitless, in [0, 1].
+MEASURES = ("var", "es", "level")
 
 Key = tuple[str, float]  # (measure, alpha)
 
@@ -77,3 +79,6 @@ def validate_output(out, returns, window: int, measures: Sequence[str], alphas: 
     if "es" in measures:
         for a in alphas:
             assert (out[("es", a)] >= out[("var", a)] - 1e-12).all(), "ES must be >= VaR"
+    if "level" in measures:
+        for a in alphas:
+            assert ((out[("level", a)] >= 0) & (out[("level", a)] <= 1)).all(), "level must be in [0, 1]"
