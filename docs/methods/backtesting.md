@@ -1,0 +1,153 @@
+# Backtesting: what the tests check and how to read the tables
+
+Code: `src/tailrisk/backtest.py` (pure functions), `src/tailrisk/run.py` (CLI). Run with
+`python -m tailrisk.run [--methods ...] [--symbols ...]`.
+
+## Setup
+Each day t a method gives `VaR_t(alpha)`, a positive loss, from data before t. Define the violation
+indicator
+
+    I_t = 1[ r_t < -VaR_t ]
+
+If the forecast is a correct conditional alpha-quantile, then `P(I_t = 1 | F_{t-1}) = alpha` for every t.
+That single statement has two parts, and the tests split it:
+
+1. **Coverage**: `E[I_t] = alpha` (the right frequency).
+2. **Independence**: `I_t` is not predictable from the past (violations do not cluster).
+
+A good VaR forecast has `I_t` i.i.d. Bernoulli(alpha). The tests below check this hypothesis; the scoring
+rules compare forecasts without needing it to hold.
+
+## Kupiec proportion of failures (unconditional coverage)
+- Null: `I_t` i.i.d. Bernoulli(alpha). With x violations in n days, the likelihood ratio is
+  `LR_uc = -2 [ l(alpha) - l(x/n) ]`, `l(p) = x ln p + (n-x) ln(1-p)`, asymptotically chi2(1).
+- It only looks at the count, not the timing. Two methods can have identical counts, one with isolated
+  violations and the other with a crisis cluster.
+- Zero or all violations are handled with the convention `0 ln 0 = 0` (no NaN). Example: x = 0 gives
+  `LR = -2 n ln(1-alpha)`.
+- **Power at 1% with about 9,000 days.** Expected violations are 90, with standard deviation about 9.5.
+  Exact power of the 5% test against true violation rates:
+
+  | true rate | 0.75% | 0.85% | 1.2% | 1.3% | 1.5% | 2% |
+  |---|---|---|---|---|---|---|
+  | power | 0.73 | 0.33 | 0.44 | 0.76 | 0.99 | 1.00 |
+
+  So a method that is off by 30% (1.3% instead of 1%) is only caught three times in four, and an error
+  of 15% is mostly missed. Over-conservative methods (rate under alpha) are as hard to flag as
+  over-aggressive ones. With the 1000-day window and a short sample (DAX names, QQQ: about 6,000 days) power
+  is lower. Failing to reject is not evidence of correctness.
+
+## Christoffersen independence and conditional coverage
+- Model the violation sequence as a first-order Markov chain with transition probabilities
+  `pi_01 = P(I_t=1 | I_{t-1}=0)` and `pi_11 = P(I_t=1 | I_{t-1}=1)`. Null: `pi_01 = pi_11`
+  (yesterday's violation tells nothing about today's).
+- `LR_ind` compares the likelihood under one common `pi` to the one with separate `pi_01`, `pi_11`;
+  chi2(1). Inputs are the four transition counts `n00, n01, n10, n11`.
+- **What it catches**: violation clustering, typically volatility clustering that the method did not
+  track. A method with a long window reacts slowly after a shock, so one violation is followed by more
+  (`pi_11 >> pi_01`). Historical simulation with 1000 days is the textbook example.
+- It does not test the frequency. Constant violations (always or never) have `LR_ind = 0`.
+- Conditional coverage: `LR_cc = LR_uc + LR_ind`, chi2(2). It rejects when either part fails.
+- Empty cells (for example no violation ever followed by a violation) are handled with `0 ln 0 = 0`; rows
+  with no observations contribute nothing.
+- This only sees dependence at lag 1. Clusters that come in on a weekly scale are partly picked up,
+  but it is not a general independence test.
+
+## Scoring rules: pinball loss, Fissler-Ziegel
+Coverage tests answer "is the forecast calibrated?". They cannot rank two calibrated forecasts, and a
+constant unconditional quantile also passes Kupiec. A **scoring rule** compares forecasts directly.
+
+- **Pinball loss** of `q_t = -VaR_t`: `rho_alpha(r - q) = (alpha - 1[r < q]) (r - q)`. Under-prediction
+  of a loss is penalised with weight `1-alpha`, over-prediction with weight `alpha`.
+- **Proper** (in fact consistent for the alpha-quantile): `E[rho_alpha(Y - q)]` is minimised at the true
+  alpha-quantile of Y, because its derivative in q is `F(q) - alpha`, which is zero at the quantile, negative
+  below and positive above (convex, so a unique minimum when F is strictly increasing). Reporting
+  anything else costs expected loss. A forecaster cannot gain by hedging. The test suite verifies the
+  argmin on simulated data.
+- **Fissler-Ziegel FZ0**: the quantile alone is not enough for ES, because ES is not elicitable on its
+  own, but the pair (VaR, ES) is. With `v = -VaR`, `e = -ES` (both negative):
+
+      S(v, e, y) = 1[y <= v] (y - v) / (alpha e) + v / e + log(-e) - 1
+
+  This is the FZ0 member of Patton, Ziegel and Chen (2019), strictly consistent for (quantile, ES) and
+  homogeneous of degree 0, so scores are comparable across volatility regimes. Lower is better; values
+  are negative because of the `log(-e)` term, so only differences matter. It needs `ES > 0`.
+  Pinball and FZ0 are only defined for methods that report the necessary columns: `fz0` is empty for VaR-only
+  methods.
+- Pinball depends on the volatility level of the symbol. Compare methods within a symbol, never levels
+  between symbols.
+
+## Diebold-Mariano
+- For methods A and B on the same symbol and alpha, `d_t = L_A,t - L_B,t` with L the pinball loss.
+  Null: `E[d_t] = 0` (equal expected loss).
+- `DM = mean(d) / sqrt(LRV / n)`, asymptotically N(0, 1), where LRV is a Newey-West long-run variance
+  with Bartlett weights and `floor(n^(1/3))` lags. Daily losses are autocorrelated (shared volatility),
+  so a plain standard error would be too small.
+- **Sign**: `dm_stat > 0` means A has the larger loss (B better).
+- The `POOLED` row applies the test to the cross-sectional average (over symbols present that day) of the
+  daily loss differences. This accounts for the cross-sectional dependence that a naive sum of per-symbol
+  tests would ignore. Note that it weights symbols by their raw loss scale, so high-volatility names
+  dominate.
+- Many pairs and alphas are tested; p-values are not adjusted for multiplicity.
+
+## Reading the HDI rows
+The HDI methods report the lower end of the highest-density region with mass `1 - alpha` (a 5% VaR is the
+95% HDI). That is **not** the alpha-quantile in general: for a symmetric unimodal density it is the
+`alpha/2` quantile, so the expected violation rate is around `alpha/2`, not alpha. The author wants to see the
+actual rate, so for every method:
+
+- `rate` is the empirical violation rate with its 95% Wilson interval (`rate_ci_low`, `rate_ci_high`),
+  and `rate_over_alpha = rate / alpha` shows the ratio directly.
+- The Kupiec and Christoffersen tests are still run against the nominal alpha. For HDI rows a rejection is
+  expected and means "this is not an alpha-quantile". It is not a bug.
+- `alpha_in_ci` is True if alpha is inside the Wilson interval. `is_hdi` marks the HDI methods (set by
+  `run.py` for names that begin with `hdi`; override through `run(..., hdi_methods=[...])`).
+- Pinball loss is evaluated at alpha, so HDI rows pay for being an off-level quantile. Read the pinball
+  and DM comparison with that in mind: it asks "which is a better alpha-quantile".
+- If the HDI rate is stable across symbols and alphas, that is the interesting result: report the rate
+  itself and not the p-value.
+
+## Output files (`reports/backtest/`)
+`by_symbol.csv` (one row per symbol, method, alpha), `pooled.csv` (same columns, `symbol = POOLED`, one row
+per method and alpha), `dm_pairwise.csv`, `manifest.json`. Forecasts: `reports/forecasts/<symbol>/<method>.parquet`.
+
+### `by_symbol.csv` and `pooled.csv`
+| column | meaning |
+|---|---|
+| `symbol` | ticker, or `POOLED` |
+| `method` | registry name |
+| `alpha` | nominal level (0.01, 0.025, 0.05) |
+| `is_hdi` | True for HDI methods (the expected rate is not alpha) |
+| `n` | number of forecast days |
+| `violations` | number of days with `r_t < -VaR_t` |
+| `rate` | `violations / n` |
+| `rate_ci_low`, `rate_ci_high` | 95% Wilson interval for the rate |
+| `alpha_in_ci` | alpha inside that interval |
+| `rate_over_alpha` | `rate / alpha` |
+| `kupiec_lr`, `kupiec_p` | Kupiec LR_uc and chi2(1) p-value, against nominal alpha |
+| `ind_lr`, `ind_p` | Christoffersen independence LR and chi2(1) p-value |
+| `cc_lr`, `cc_p` | conditional coverage `kupiec_lr + ind_lr`, chi2(2) p-value |
+| `n00`, `n01`, `n10`, `n11` | Markov transition counts (`n01`: no violation then violation) |
+| `pinball` | mean pinball loss of `-VaR` at alpha |
+| `fz0` | mean FZ0 loss, empty without an ES column |
+| `mean_var`, `mean_es` | average forecast VaR and ES (positive losses) |
+
+Pooled rows sum `n`, `violations` and the transition counts across symbols and weight mean losses by `n`.
+The pooled tests treat symbols as independent; cross-sectional correlation (common crashes) makes them
+reject too often, so treat pooled p-values as descriptive.
+
+### `dm_pairwise.csv`
+| column | meaning |
+|---|---|
+| `symbol` | ticker or `POOLED` |
+| `alpha` | level |
+| `loss` | scoring rule used (`pinball`) |
+| `method_a`, `method_b` | pair, in alphabetical order |
+| `n` | days compared |
+| `mean_diff` | mean of `L_a - L_b` |
+| `dm_stat`, `dm_p` | DM statistic (positive: A worse) and two-sided p-value |
+
+### `manifest.json`
+Run time (UTC), git commit and dirty flag, data repo and pinned revision, first/last return dates,
+config (window, alphas, seed, refit period, date range), symbols, per-method class and hyperparameters,
+timings per (symbol, method) in seconds.

@@ -1,0 +1,129 @@
+"""CLI: data -> engine -> forecasts -> backtest tables.
+
+    python -m tailrisk.run [--methods historical gaussian ...] [--symbols IBM QQQ ...]
+
+Writes ``reports/forecasts/<symbol>/<method>.parquet`` (via the engine) and
+``reports/backtest/{by_symbol,pooled,dm_pairwise}.csv`` plus ``manifest.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import time
+import warnings
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Mapping
+
+import pandas as pd
+
+from . import backtest, config, data, methods
+from .engine import EngineConfig, RiskModel, run_many
+
+
+def _git(*args: str) -> str | None:
+    try:
+        out = subprocess.run(["git", *args], cwd=data.ROOT, capture_output=True, text=True, timeout=20)
+        return out.stdout.strip() if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _hyperparameters(model: RiskModel) -> dict:
+    """Public instance attributes (the __init__ hyperparameters) plus the schedule attributes."""
+    hp = {k: v for k, v in vars(model).items() if not k.startswith("_")}
+    for k in ("measures", "refit_every", "train_window", "lookback"):
+        hp[k] = getattr(model, k)
+    return json.loads(json.dumps(hp, default=str))
+
+
+def load_returns(symbols: list[str], start=None, end=None) -> dict[str, pd.Series]:
+    start = pd.Timestamp(start) if start is not None else config.START
+    end = pd.Timestamp(end) if end is not None else config.END
+    return {s: data.log_returns(data.load_prices([s])[s]).loc[start:end] for s in symbols}
+
+
+def instantiate(names: list[str]) -> dict[str, RiskModel]:
+    """Instantiate registered methods; skip (with a warning) any that fail to import or construct."""
+    models: dict[str, RiskModel] = {}
+    for name in names:
+        try:
+            models[name] = methods.get(name)()
+        except Exception as exc:  # ImportError, AttributeError, KeyError, or a failing constructor
+            warnings.warn(f"skipping method {name!r}: {type(exc).__name__}: {exc}", stacklevel=2)
+    return models
+
+
+def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path | None = None,
+        window: int = config.WINDOW, alphas=config.ALPHAS, seed: int = config.SEED,
+        start=None, end=None, hdi_methods=None, refit_every: int | None = None,
+        use_fast_path: bool = True) -> dict[str, pd.DataFrame]:
+    """Run ``models`` on ``symbols`` and write forecasts, tables and the manifest."""
+    reports_dir = Path(reports_dir) if reports_dir is not None else data.REPORTS_DIR
+    bt_dir = reports_dir / "backtest"
+    bt_dir.mkdir(parents=True, exist_ok=True)
+    cfg = EngineConfig(window=window, alphas=tuple(alphas), seed=seed, refit_every=refit_every,
+                       use_fast_path=use_fast_path)
+    returns = load_returns(symbols, start, end)
+    if hdi_methods is None:
+        hdi_methods = [n for n in models if n.startswith("hdi")]
+
+    forecasts: dict[tuple[str, str], pd.DataFrame] = {}
+    timings: dict[str, float] = {}
+    for symbol in symbols:
+        for name, model in models.items():
+            t0 = time.perf_counter()
+            forecasts.update(run_many({name: model}, {symbol: returns[symbol]}, cfg,
+                                      out_dir=reports_dir / "forecasts"))
+            timings[f"{symbol}/{name}"] = round(time.perf_counter() - t0, 3)
+
+    by_symbol = backtest.backtest_table(returns, forecasts, hdi_methods)
+    pooled = backtest.pooled_table(by_symbol)
+    dm = backtest.dm_table(returns, forecasts)
+    by_symbol.to_csv(bt_dir / "by_symbol.csv", index=False)
+    pooled.to_csv(bt_dir / "pooled.csv", index=False)
+    dm.to_csv(bt_dir / "dm_pairwise.csv", index=False)
+
+    manifest = {
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "git_commit": _git("rev-parse", "HEAD"),
+        "git_dirty": bool(_git("status", "--porcelain")),
+        "data": {"repo": data.REPO_ID, "revision": data.REVISION,
+                 "first_return_date": str(min(r.index.min() for r in returns.values()).date()),
+                 "last_return_date": str(max(r.index.max() for r in returns.values()).date())},
+        "config": {"window": window, "alphas": list(alphas), "seed": seed, "refit_every": refit_every,
+                   "use_fast_path": use_fast_path, "start": str(start or config.START.date()),
+                   "end": str(end or config.END.date())},
+        "symbols": list(symbols),
+        "hdi_methods": list(hdi_methods),
+        "methods": {n: {"class": type(m).__name__, "hyperparameters": _hyperparameters(m)}
+                    for n, m in models.items()},
+        "timings_seconds": timings,
+        "total_seconds": round(sum(timings.values()), 3),
+    }
+    (bt_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
+    return {"by_symbol": by_symbol, "pooled": pooled, "dm": dm, "manifest": manifest}
+
+
+def main(argv: list[str] | None = None, models: Mapping[str, RiskModel] | None = None) -> dict:
+    p = argparse.ArgumentParser(prog="python -m tailrisk.run", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--methods", nargs="+", default=None, help="default: methods.available()")
+    p.add_argument("--symbols", nargs="+", default=list(config.UNIVERSE))
+    p.add_argument("--reports-dir", type=Path, default=data.REPORTS_DIR)
+    p.add_argument("--window", type=int, default=config.WINDOW)
+    p.add_argument("--start", default=None, help="first return date (default config.START)")
+    p.add_argument("--end", default=None, help="last return date (default config.END)")
+    args = p.parse_args(argv)
+    if models is None:
+        names = args.methods if args.methods is not None else methods.available()
+        models = instantiate(names)
+    if not models:
+        raise SystemExit("no methods to run")
+    return run(models, args.symbols, args.reports_dir, window=args.window, start=args.start, end=args.end)
+
+
+if __name__ == "__main__":
+    main()

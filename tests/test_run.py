@@ -1,0 +1,78 @@
+import json
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tailrisk import backtest, data, run
+from tailrisk.engine import RiskModel
+
+
+class DoubleQuantile(RiskModel):
+    """Test double: vectorised empirical VaR/ES."""
+
+    name = "double"
+    measures = ("var", "es")
+
+    def __init__(self, scale: float = 1.0):
+        self.scale = scale
+
+    def fit(self, train, rng):
+        return np.sort(train)
+
+    def predict(self, params, recent, alphas):
+        out = {}
+        for a in alphas:
+            q = np.quantile(params, a)
+            out[("var", a)] = -q * self.scale
+            out[("es", a)] = -params[params <= q].mean() * self.scale
+        return out
+
+    def forecast_windows(self, windows, alphas):
+        out = {}
+        for a in alphas:
+            q = np.quantile(windows, a, axis=1)
+            mask = windows <= q[:, None]
+            out[("var", a)] = -q * self.scale
+            out[("es", a)] = -(windows * mask).sum(axis=1) / mask.sum(axis=1) * self.scale
+        return out
+
+
+SYMBOL = "IBM"
+needs_data = pytest.mark.skipif(SYMBOL not in data.local_symbols(), reason="data not downloaded")
+
+
+@needs_data
+def test_end_to_end_with_test_double(tmp_path):
+    models = {"double": DoubleQuantile(), "hdi_double": DoubleQuantile(scale=0.8)}
+    res = run.main(["--symbols", SYMBOL, "--reports-dir", str(tmp_path), "--window", "250",
+                    "--start", "2015-01-01", "--end", "2019-12-31"], models=models)
+    bt = tmp_path / "backtest"
+    for f in ("by_symbol.csv", "pooled.csv", "dm_pairwise.csv", "manifest.json"):
+        assert (bt / f).exists()
+    assert (tmp_path / "forecasts" / SYMBOL / "double.parquet").exists()
+
+    table = pd.read_csv(bt / "by_symbol.csv")
+    assert list(table.columns) == backtest.TABLE_COLUMNS
+    assert len(table) == 2 * 3
+    assert table.loc[table.method == "hdi_double", "is_hdi"].all()
+    assert table["fz0"].notna().all()
+    # the 0.8-scaled VaR must violate more often than the unscaled one
+    r = table.pivot(index="alpha", columns="method", values="rate")
+    assert (r["hdi_double"] >= r["double"]).all()
+
+    m = json.loads((bt / "manifest.json").read_text())
+    assert m["data"]["revision"] == data.REVISION
+    assert m["config"]["window"] == 250 and set(m["methods"]) == set(models)
+    assert m["methods"]["hdi_double"]["hyperparameters"]["scale"] == 0.8
+    assert "git_commit" in m and m["timings_seconds"][f"{SYMBOL}/double"] >= 0
+    assert res["dm"]["dm_stat"].notna().all()
+
+
+def test_unimportable_methods_are_skipped_with_warning():
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        models = run.instantiate(["definitely_not_registered"])
+    assert models == {}
+    assert any("skipping" in str(x.message) for x in w)
