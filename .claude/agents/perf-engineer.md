@@ -38,7 +38,8 @@ parametric, hdi, qcnn) and the common engine `src/tailrisk/engine/`. Your job is
      - Deterministic methods (historical, gaussian, student_t, hdi_*) must match the golden outputs
        exactly, or within `rtol=1e-12, atol=0` when a reordering of floating-point operations is
        unavoidable. Explain why any non-bit-identical change is mathematically equivalent.
-     - The CNN must reproduce bit-identically on CPU under the fixed seed. Anything that changes numerics
+     - The CNN must reproduce bit-identically on CPU under the fixed seed (golden outputs are always CPU;
+       the GPU is only used for full runs, by the author's decision). Anything that changes numerics
        (mixed precision, different batch size, a different optimizer schedule, nondeterministic kernels)
        is a **modelling change, not an optimization**. List it as a proposal, do not apply it.
    - Re-time it.

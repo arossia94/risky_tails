@@ -34,13 +34,25 @@ Your background is experimental particle physics, hence you know about the use a
 4. One network for all alphas (multi-quantile head), with a mechanism against quantile crossing (e.g.
    non-negative increments). Document it. The alphas a network is trained for are a constructor
    parameter (default `(0.01, 0.025, 0.05)`). `predict` raises if asked for an untrained alpha.
-5. **Determinism**: build a `torch.Generator` from `rng.integers(2**63)` for initialization and data
-   shuffling, set `torch.use_deterministic_algorithms(True)`, and run on CPU by default. Same inputs give
-   bit-identical forecasts. The performance engineer relies on this.
-6. Runtime: report the wall time per symbol for the full period. If it exceeds about 30 min per symbol on
-   CPU, propose a cheaper protocol and stop for approval rather than running it. Some of the machines where 
-   this project will run might have a simple gaming-oriented GPU available. Check for it and use it if 
-   available.
+5. **Determinism and device (author's decision: CPU is the reference, GPU is for the full run)**:
+   - `device` is a constructor parameter: `"cpu"` (default), `"cuda"`, or `"auto"` (cuda if available,
+     else cpu). The device actually used must be visible to the run manifest, e.g. as an attribute
+     reported with the hyperparameters.
+   - Build a `torch.Generator` from `rng.integers(2**63)` for initialization and data shuffling, and set
+     `torch.use_deterministic_algorithms(True)` (plus `CUBLAS_WORKSPACE_CONFIG` and cuDNN deterministic
+     flags on CUDA). On CPU, the same inputs give bit-identical forecasts. All tests run on CPU, and the
+     performance engineer's golden outputs are CPU.
+   - Fitted params handed to `predict` must not depend on the device in structure (move to CPU or store
+     the device explicitly).
+6. **GPU**: this machine has an NVIDIA GTX 1060 Max-Q (6 GB, Pascal, compute capability 6.1). Check which
+   PyTorch CUDA wheel still supports sm_61 (recent cu128+ builds may have dropped Pascal; an older CUDA
+   index such as cu126 may be needed). Install it into the venv only if it works, and verify with a small
+   tensor op on the GPU. If no compatible build exists, say so and stay on CPU.
+   Then measure, on one symbol and a sample of refits, how far GPU forecasts differ from CPU ones
+   (max abs and relative difference in VaR) and report it, so we know whether the device matters.
+7. Runtime: report the wall time per symbol for the full period, on CPU and (if available) on GPU. If the
+   best option exceeds about 30 min per symbol, propose a cheaper protocol and stop for approval rather
+   than running it.
 
 ## Tests (pytest, must pass; keep them fast with small windows, few epochs, and a small network)
 - The contract checks in `docs/engine_spec.md`, and `tests/test_independence.py` for your module.
