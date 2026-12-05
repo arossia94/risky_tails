@@ -1,0 +1,49 @@
+{
+  "methods": {
+    "historical": {
+      "n_returns": null
+    },
+    "gaussian": {
+      "n_returns": null
+    },
+    "student_t": {
+      "n_returns": null
+    },
+    "hdi_empirical": {
+      "n_returns": null
+    },
+    "hdi_kde": {
+      "n_returns": null
+    },
+    "qcnn": {
+      "n_returns": 2751
+    },
+    "qcnn_w1000": {
+      "n_returns": 2751
+    }
+  },
+  "created_utc": "2026-12-05T15:19:33+00:00",
+  "git_commit": "ae9bfdfeaabcd2c7d6a1a5ae01163d835a9ea654",
+  "symbols": [
+    "QQQ",
+    "KO",
+    "PG"
+  ],
+  "window": 1000,
+  "alphas": [
+    0.01,
+    0.025,
+    0.05
+  ],
+  "seed": 20261122,
+  "start": "1980-01-01",
+  "end": "2026-11-13",
+  "versions": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.1",
+    "torch": "2.15.0+cpu"
+  },
+  "machine": "Windows-11-10.0.26300-SP0 / Intel64 Family 6 Model 158 Stepping 10, GenuineIntel"
+}
