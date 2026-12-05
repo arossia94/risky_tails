@@ -44,7 +44,7 @@ class RiskModel(ABC):
     name: str
     measures: tuple[str, ...]        # subset of ("var", "es", "level"); "var" mandatory
     refit_every: int = 1             # default refit period (days)
-    train_window: int | None = None  # len of array given to fit (None = engine window)
+    train_window: int | None = None  # max len of array given to fit (None = engine window)
     lookback: int | None = None      # len of array given to predict (None = engine window)
 
     def fit(self, train: np.ndarray, rng: np.random.Generator) -> Any: ...
@@ -54,7 +54,10 @@ class RiskModel(ABC):
 ```
 - **Hyperparameters** go in `__init__` (e.g. bandwidth rule, grid size, network size) with documented
   defaults. Instances must be stateless across `forecast` calls: everything learned lives in `params`.
-- **fit** receives the `train_window` returns before the refit date (oldest first). All randomness
+- **fit** receives the last `train_window` returns before the refit date (oldest first). `train_window` is a
+  maximum (author's decision, 2026-12-03). If it exceeds the engine window, early fits get all the history
+  there is, from `window` returns growing to `train_window`, and then it rolls. Forecasts still start at
+  `returns.index[window]`, so all methods cover the same dates. `lookback` may not exceed the window. All randomness
   comes from `rng`, which the engine derives from `(config.SEED, symbol, refit index)`. Torch code seeds a
   `torch.Generator` from `rng.integers(2**63)`.
 - **predict** receives the last `lookback` returns before the forecast date and returns one float per

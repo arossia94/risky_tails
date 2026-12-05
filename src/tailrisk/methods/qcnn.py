@@ -102,7 +102,8 @@ class QuantileCNN(RiskModel):
     - ``alphas``: quantile levels the network is trained for. ``predict`` raises for any other.
     - ``lookback``: input sequence length (paper: 128). Must be >= the receptive field
       ``1 + (kernel_size - 1) * (2**n_layers - 1)`` (64 for the paper's network).
-    - ``train_window``: length of the history given to ``fit`` (None = engine window).
+    - ``train_window``: maximum length of the history given to ``fit`` (None = engine window). Early
+      fits get all the history there is, growing to this maximum.
     - ``n_layers``, ``channels``, ``kernel_size``: paper: 6, 8, 2.
     - ``batch_size``: paper: 128. ``max_epochs``: paper trains for exactly 128 epochs.
     - ``lr``, ``rho``, ``eps``: Adadelta settings (paper names Adadelta without settings; these
@@ -127,11 +128,11 @@ class QuantileCNN(RiskModel):
     name = "qcnn"
     measures = ("var",)
     refit_every = 250
-    train_window: int | None = None
+    train_window: int | None = 2500
     lookback: int | None = 128
 
     def __init__(self, alphas: Sequence[float] = (0.01, 0.025, 0.05), *, lookback: int = 128,
-                 train_window: int | None = None, refit_every: int = 250, n_layers: int = 6,
+                 train_window: int | None = 2500, refit_every: int = 250, n_layers: int = 6,
                  channels: int = 8, kernel_size: int = 2, batch_size: int = 128, max_epochs: int = 128,
                  lr: float = 1.0, rho: float = 0.95, eps: float = 1e-7, val_frac: float = 0.2,
                  patience: int = 16, init_quantile_bias: bool = True, device: str = "cpu",
@@ -266,3 +267,18 @@ class QuantileCNN(RiskModel):
             cols.append(int(hit[0]))
         q = self.quantiles(params, recent)
         return {("var", a): float(-q[c]) for a, c in zip(alphas, cols)}
+
+
+class QuantileCNNW1000(QuantileCNN):
+    """``QuantileCNN`` trained on at most 1000 returns, the window of the other methods.
+
+    Same method and hyperparameters; only the default ``train_window`` differs. Comparing it with
+    ``QuantileCNN`` separates the effect of the longer history from the method itself.
+    """
+
+    name = "qcnn_w1000"
+    train_window: int | None = 1000
+
+    def __init__(self, alphas: Sequence[float] = (0.01, 0.025, 0.05), *,
+                 train_window: int | None = 1000, **kwargs: Any):
+        super().__init__(alphas, train_window=train_window, **kwargs)

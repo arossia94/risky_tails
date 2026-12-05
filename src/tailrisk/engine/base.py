@@ -30,7 +30,9 @@ class RiskModel(ABC):
     - ``name``: registry name.
     - ``measures``: subset of MEASURES; "var" is mandatory.
     - ``refit_every``: default refit period in days (1 = refit daily).
-    - ``train_window``: length of the array passed to ``fit``; None means the engine window.
+    - ``train_window``: maximum length of the array passed to ``fit``; None means the engine window.
+      If it exceeds the engine window, early fits get all the history there is (never less than
+      the engine window), growing to ``train_window`` and then rolling.
     - ``lookback``: length of the array passed to ``predict``; None means the engine window.
     """
 

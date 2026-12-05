@@ -80,6 +80,46 @@ def test_refit_schedule_and_determinism(returns):
     assert not a.equals(c), "different symbols get different random streams"
 
 
+class _RecordingModel(EmpiricalQuantile):
+    """Stores every training array it is given."""
+
+    def __init__(self, train_window=None, lookback=None):
+        super().__init__(fast=False)
+        self.train_window, self.lookback, self.seen = train_window, lookback, []
+
+    def fit(self, train, rng):
+        self.seen.append(train.copy())
+        return super().fit(train, rng)
+
+
+@pytest.mark.parametrize("train_window", [None, 60, 100, 180, 1000])
+def test_train_window_is_a_maximum(returns, train_window):
+    cfg = EngineConfig(window=100, alphas=(0.05,), seed=1, refit_every=20)
+    m = _RecordingModel(train_window)
+    out = forecast(m, returns, cfg)
+    assert out.index.equals(returns.index[100:]), "same forecast dates whatever the training length"
+    r, cap = returns.to_numpy(), train_window or 100
+    days = range(100, len(r), 20)
+    assert len(m.seen) == len(days)
+    for t, train in zip(days, m.seen):
+        np.testing.assert_array_equal(train, r[t - min(t, cap):t])  # ends the day before t
+
+
+def test_no_lookahead_with_long_train_window(returns):
+    t = 250
+    bumped = returns.copy()
+    bumped.iloc[t:] += 1.0
+    base, other = (forecast(_RecordingModel(180), x, CFG) for x in (returns, bumped))
+    k = t - CFG.window
+    pd.testing.assert_frame_equal(base.iloc[: k + 1], other.iloc[: k + 1])
+    assert not base.iloc[k + 1:].equals(other.iloc[k + 1:])
+
+
+def test_lookback_beyond_window_is_rejected(returns):
+    with pytest.raises(ValueError, match="lookback"):
+        forecast(_RecordingModel(lookback=101), returns, CFG)
+
+
 def test_flatten_roundtrip(returns):
     out = forecast(EmpiricalQuantile(), returns, CFG)
     pd.testing.assert_frame_equal(unflatten(flatten(out)), out)

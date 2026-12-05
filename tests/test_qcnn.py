@@ -5,7 +5,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tailrisk.engine import EngineConfig, forecast, validate_output  # noqa: E402
-from tailrisk.methods.qcnn import QuantileCNN, _QCNNNet, pinball_loss  # noqa: E402
+from tailrisk.methods.qcnn import QuantileCNN, QuantileCNNW1000, _QCNNNet, pinball_loss  # noqa: E402
 
 ALPHAS = (0.01, 0.025, 0.05)
 # Small network and short training so the suite stays fast (receptive field 8, lookback 16).
@@ -19,13 +19,14 @@ def returns():
     return pd.Series(rng.standard_t(4, size=300) * 0.01, index=idx)
 
 
-def test_contract_and_determinism(returns):
+@pytest.mark.parametrize("cls", [QuantileCNN, QuantileCNNW1000])
+def test_contract_and_determinism(returns, cls):
     cfg = EngineConfig(window=150, alphas=ALPHAS, seed=11, refit_every=50)
-    a = forecast(QuantileCNN(**SMALL), returns, cfg, symbol="X")
+    a = forecast(cls(**SMALL), returns, cfg, symbol="X")
     validate_output(a, returns, cfg.window, ("var",), cfg.alphas)
-    b = forecast(QuantileCNN(**SMALL), returns, cfg, symbol="X")
+    b = forecast(cls(**SMALL), returns, cfg, symbol="X")
     pd.testing.assert_frame_equal(a, b, check_exact=True)
-    c = forecast(QuantileCNN(**SMALL), returns, cfg, symbol="Y")
+    c = forecast(cls(**SMALL), returns, cfg, symbol="Y")
     assert not a.equals(c), "different symbols get different random streams"
 
 
@@ -36,6 +37,66 @@ def test_default_refit_and_train_window(returns):
     v = out[("var", 0.05)].to_numpy()
     assert QuantileCNN.refit_every == 250
     assert len(np.unique(v[:40])) > 1, "forecasts move with the lookback between refits"
+
+
+def test_variant_defaults():
+    a, b = QuantileCNN(), QuantileCNNW1000()
+    assert (QuantileCNN.name, QuantileCNN.train_window, a.train_window) == ("qcnn", 2500, 2500)
+    assert (QuantileCNNW1000.name, QuantileCNNW1000.train_window, b.train_window) == ("qcnn_w1000", 1000, 1000)
+    other = {k: v for k, v in vars(a).items() if k != "train_window"}
+    assert other == {k: v for k, v in vars(b).items() if k != "train_window"}, "nothing else differs"
+    assert QuantileCNNW1000(ALPHAS, train_window=500, channels=4).train_window == 500, "still overridable"
+
+
+def _recorded_fits(cls, returns, window):
+    """Run the engine with training stubbed out; return the training arrays it passed to fit."""
+    seen = []
+
+    class Recorder(cls):
+        def fit(self, train, rng):
+            seen.append(train.copy())
+            return None
+
+        def predict(self, params, recent, alphas):
+            assert len(recent) == self.lookback
+            return {("var", a): 0.0 for a in alphas}
+
+    forecast(Recorder(), returns, EngineConfig(window=window, alphas=ALPHAS, seed=1))
+    return seen
+
+
+def test_training_lengths_through_engine():
+    n, window = 3600, 1000
+    r = pd.Series(np.random.default_rng(1).standard_normal(n) * 0.01, index=pd.bdate_range("2000-01-03", periods=n))
+    days = range(window, n, 250)
+    for cls, cap in ((QuantileCNN, 2500), (QuantileCNNW1000, 1000)):
+        seen = _recorded_fits(cls, r, window)
+        assert [len(x) for x in seen] == [min(t, cap) for t in days]
+        for t, x in zip(days, seen):
+            np.testing.assert_array_equal(x, r.to_numpy()[t - min(t, cap):t])  # ends the day before t
+    assert [min(t, 2500) for t in days] == [1000, 1250, 1500, 1750, 2000, 2250, 2500, 2500, 2500, 2500, 2500]
+
+
+@pytest.mark.parametrize("cls", [QuantileCNN, QuantileCNNW1000])
+def test_determinism_at_default_train_window(cls):
+    """Two runs agree exactly while the training length is still growing (qcnn) or fixed (qcnn_w1000)."""
+    n = 1300
+    r = pd.Series(np.random.default_rng(2).standard_t(4, size=n) * 0.01, index=pd.bdate_range("2000-01-03", periods=n))
+    cfg = EngineConfig(window=1000, alphas=ALPHAS, seed=5)  # refits at 1000 and 1250 returns
+    a = forecast(cls(**SMALL), r, cfg, symbol="X")
+    b = forecast(cls(**SMALL), r, cfg, symbol="X")
+    validate_output(a, r, cfg.window, ("var",), cfg.alphas)
+    pd.testing.assert_frame_equal(a, b, check_exact=True)
+
+
+def test_variants_agree_until_history_exceeds_1000_days():
+    n = 1300
+    r = pd.Series(np.random.default_rng(2).standard_t(4, size=n) * 0.01, index=pd.bdate_range("2000-01-03", periods=n))
+    cfg = EngineConfig(window=1000, alphas=ALPHAS, seed=5)
+    a = forecast(QuantileCNN(**SMALL), r, cfg, symbol="X")
+    b = forecast(QuantileCNNW1000(**SMALL), r, cfg, symbol="X")
+    pd.testing.assert_frame_equal(a.iloc[:250], b.iloc[:250], check_exact=True)  # same data, same seed
+    assert not a.iloc[250:].equals(b.iloc[250:])
 
 
 def test_real_symbol():

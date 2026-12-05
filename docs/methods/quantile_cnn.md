@@ -1,11 +1,11 @@
 # Quantile CNN (QCNN) for VaR
 
 Written for a reader who knows probability but is new to risk management and to neural networks used
-as quantile estimators. Code: `src/tailrisk/methods/qcnn.py` (`QuantileCNN`); tests: `tests/test_qcnn.py`.
+as quantile estimators. Code: `src/tailrisk/methods/qcnn.py` (`QuantileCNN`,
+`QuantileCNNW1000`); tests: `tests/test_qcnn.py`.
 
 Source: G. Petneházi, *Quantile Convolutional Neural Networks for Value at Risk Forecasting*,
-[arXiv:1908.07978](https://arxiv.org/abs/1908.07978) (v4, 2020). The paper has a single author. The project
-notes cite it as "Chen et al.", which is a mis-attribution.
+[arXiv:1908.07978](https://arxiv.org/abs/1908.07978) (v4, 2020). The paper has a single author.
 
 ## 1. The idea in one paragraph
 
@@ -101,17 +101,36 @@ float rounding is monotone. The test suite checks both properties.
 
 ## 4. Training protocol (as run in this project)
 
-Each refit (every 250 trading days by default) receives the 1000 returns before the refit date and
-nothing else:
+There are two variants. They have the same network, settings and seeds. Only the training history differs.
 
-1. **Inner split.** The first 80% (800 days) is used for gradient steps. The last 20% (200 days) is a
-   chronological validation block used only for early stopping.
-2. **Standardization.** The mean and standard deviation of the 800 training days are stored in `params`.
-   Both inputs and targets are standardized, and forecasts are mapped back with `q = mu + sd * q_z`.
-3. **Training sequences.** These are all overlapping 129-day windows inside the 800 days (stride 1, 672
-   sequences). The first 128 days are the input, and the same 128 days shifted by one are the target.
+| variant | returns given to each fit |
+|---|---|
+| `qcnn` (`QuantileCNN`) | 1000 at the first fit, then 1250, 1500, ..., up to 2500; after that the last 2500 |
+| `qcnn_w1000` (`QuantileCNNW1000`) | always the last 1000 |
+
+Both start forecasting on the same date as every other method. They refit every 250 trading days, and a
+fit sees only returns from before the refit date.
+
+**`qcnn` sees more history than the other methods.** They use 1000 days; it uses up to 2500. If `qcnn`
+scores differently, the cause could be the network or the extra data. `qcnn_w1000` is there to separate
+the two:
+
+- `qcnn_w1000` against the other methods: same amount of history, different method.
+- `qcnn` against `qcnn_w1000`: same method, different history.
+
+Each fit works like this. Numbers are for a 1000-day fit, with the 2500-day fit in brackets:
+
+1. **Inner split.** The first 80%, 800 days [2000], is used for gradient steps. The last 20%, 200 days
+   [500], is a chronological validation block used only for early stopping.
+2. **Standardization.** The mean and standard deviation of the 800 [2000] training days are stored in
+   `params`. Both inputs and targets are standardized, and forecasts are mapped back with
+   `q = mu + sd * q_z`.
+3. **Training sequences.** These are all overlapping 129-day windows inside the training days (stride 1,
+   672 [1872] sequences). The first 128 days are the input, and the same 128 days shifted by one are the
+   target.
 4. **Optimization.** Adadelta (lr 1.0, rho 0.95, eps 1e-7), mini-batches of 128 sequences, shuffled
-   every epoch, at most 128 epochs. The pinball loss is averaged over positions and alphas.
+   every epoch, at most 128 epochs. The pinball loss is averaged over positions and alphas. An epoch has
+   6 [15] gradient steps, so a longer history also means more steps per epoch.
 5. **Early stopping.** After every epoch, the validation loss is the pinball loss of the *last-position*
    forecast for each validation day, exactly as the forecast is used. If it has not improved for 16
    epochs, training stops and the best weights are restored. The validation targets never enter a
@@ -148,13 +167,15 @@ the text or fills a gap.
    on 100 stocks at once. The engine contract gives a method only the history of the symbol being
    forecast, so we implement the paper's *single-stock* QCNN. That is the variant the paper reports as
    badly under-covering (5% VaR exceeded 12.7% of the time, 1% VaR 6.0%).
-2. **Rolling refits on a 1000-day window (departure).** The paper fits once on the first 70% of each
-   series (about 1760 days) and forecasts the last 30% without refitting. Here the engine refits every
-   250 days on the trailing 1000 days, so each network sees fewer data than in the paper.
+2. **Rolling refits (departure).** The paper fits once on the first 70% of each series (about 1760 days)
+   and forecasts the last 30% without refitting. Here the engine refits every 250 days. `qcnn` trains on
+   up to 2500 days (2000 for gradient steps, 500 for validation), so a full-length fit has somewhat more
+   data than the paper's. Its first fits have less, starting at 1000 days (800 for gradient steps).
+   `qcnn_w1000` always trains on 1000 days, so it always has less data than the paper's fit.
 3. **Early stopping on a chronological 20% validation block (departure).** The paper trains for a fixed
    128 epochs with no validation. Here 128 is the maximum, with patience 16, and the best weights are
-   restored. Gradient steps use only 800 of the 1000 days. `val_frac=0` reproduces the paper's fixed
-   schedule on all 1000 days.
+   restored. Gradient steps use only 80% of the training days (800 of 1000, 2000 of 2500). `val_frac=0`
+   reproduces the paper's fixed schedule on all of them.
 4. **One multi-quantile network with a monotone head (departure).** The paper uses one single-output
    network per quantile level, without any crossing control. Here one network has a softplus-increment
    head (section 3), and the loss is the mean pinball loss over levels.
@@ -186,20 +207,32 @@ ES only through extra machinery, such as averaging many quantile levels or a joi
 
 ## 6. Known failure modes
 
-- **Data hunger.** About 731 parameters are fit from 800 heavily overlapping sequences, and only about 8
-  of the training days fall below the 1% quantile. The 1% forecast is therefore pinned by a handful of
-  points. The paper's own single-stock results show severe under-coverage (exceedances 2.5 to 6 times
-  the target), and the joint model fixes that by pooling 100 stocks. Expect the single-asset QCNN here to
-  be noisy at 1%. Early stopping on 200 validation days is itself noisy: the 1% validation loss is
-  driven by about 2 observations. Initializing the head at the empirical quantiles is the main protection,
-  because a network that learns little degrades towards historical simulation on 800 days.
-- **Non-stationarity.** The network learns "how the recent path maps to the tail" from the last 1000 days
-  and freezes it for 250 days. A volatility regime the training window never contained (e.g. 1987,
-  2008, March 2020) is extrapolation. Standardization with the training-window `sd` puts inputs from a
-  calmer or wilder period on the wrong scale. ReLU networks extrapolate linearly, which can be either too
-  timid or too wild. The refit lag means a new regime is learned only at the next refit.
+- **Data hunger.** The network has 731 parameters, and very few training days fall in the tail. Expected
+  number of days below the 1% quantile:
+
+  | fit | days for gradient steps | below 1% | days for validation | below 1% |
+  |---|---|---|---|---|
+  | 1000 days | 800 | about 8 | 200 | about 2 |
+  | 2500 days | 2000 | about 20 | 500 | about 5 |
+
+  The longer window helps, but 20 points is still few, so the 1% forecast stays noisy. So does early
+  stopping. The paper's single-stock networks had exceedances 2.5 to 6 times the target, and pooling 100
+  stocks fixed that. Pooling is out of scope here. Initializing the head at the empirical quantiles is the
+  main protection: a network that learns little degrades towards historical simulation on its 800 to 2000
+  training days.
+- **Non-stationarity (the market changes over time).** The network learns "how the recent path maps to the
+  tail" from its training window, then stays frozen for 250 days. No window length is ideal:
+  - 2500 days (about 10 years) is more likely to contain a crisis, but includes old data that may no
+    longer apply.
+  - 1000 days (about 4 years) is more current, but may contain no crisis.
+
+  If today's volatility is unlike anything in the window, the network is guessing. Inputs are scaled with
+  the window's `sd`, so they arrive on the wrong scale, and ReLU networks then extrapolate linearly, which
+  can be too timid or too wild. A new regime is learned only at the next refit.
+- **Uneven history in `qcnn`.** Its first six fits (about six years) use fewer than 2500 days, so early and
+  late forecasts do not come from equal amounts of data.
 - **Implausible signs.** Nothing forces the 5% quantile to be below zero. An overfitted network can
-  forecast a positive quantile, which gives a negative VaR (seen on KO in 2018, section 7).
+  forecast a positive quantile, which gives a negative VaR (seen on KO in both variants, section 7).
 - **Quantile crossing.** Separately trained quantile networks can produce `VaR_1% < VaR_5%`. The monotone
   head rules this out by construction. The cost is that the 2.5% and 5% levels are tied to the 1% base
   output. Where the base is badly estimated, the others shift with it.
@@ -212,33 +245,46 @@ ES only through extra machinery, such as averaging many quantile levels or a joi
 
 ## 7. Runtime and a first look
 
-Timing for one symbol over the full period: KO, 1980-01-02 to 2026-11-13, 11,814 returns, 10,814 forecasts
-and 44 refits with the default settings. Measured on the development laptop (6-core CPU, GTX 1060 Max-Q):
+All numbers are for one symbol over the full period: KO, 1980-01-02 to 2026-11-13, 11,814 returns, 10,814
+forecasts and 44 refits with the default settings. Development laptop, CPU, 1 thread.
 
-| training device | wall time per symbol |
-|---|---|
-| CPU, 1 thread (default) | 3.4 min |
-| CUDA (GTX 1060) | 2.3 min |
+| variant | wall time, KO | one refit | all 20 symbols, one after another (estimate) |
+|---|---|---|---|
+| `qcnn` (up to 2500 days) | 7.6 min | 2 to 26 s | about 133 min |
+| `qcnn_w1000` | 2.9 min | 1.5 to 12 s | about 51 min |
 
-A refit takes 3 to 13 s on CPU, depending on when early stopping fires. One forward pass takes about
-0.8 ms, about 10 s per symbol in total. The GPU speeds up training only. For the 20-symbol universe the CPU
-run is about 70 min sequential, and it parallelizes trivially across processes (one thread each).
+The refit time depends on when early stopping fires. The forward passes take about 0.75 ms each, 8 s per
+symbol in total. The 20-symbol figures are estimates, not measurements. They assume every symbol takes as
+long per refit as KO (774 refits in all: 44 for each US stock, 24 to 27 for QQQ and the DAX names). Symbols
+can run in parallel processes, one thread each.
 
-The GPU caveat is stronger than "differs at 1e-4". On KO, CPU and GPU forecasts differed by more than
-0.1% relative on 28% of the days, in 15 of 44 refit blocks. Tiny floating-point differences change which
-epoch early stopping picks, and from there the networks diverge. Training a network is a chaotic map
-from (data, seed, arithmetic) to weights. Golden outputs must come from CPU.
+**GPU (older measurement, 1000-day window only).** On a GTX 1060 a KO run took 2.3 min, against 3.4 min on
+CPU when it was first measured. CPU and GPU forecasts differed by more than 0.1% relative on 28% of the days, in
+15 of 44 refit blocks. Tiny floating-point differences change which epoch early stopping picks, and from
+there the networks diverge. Golden outputs must therefore come from CPU. The 2500-day variant has not been
+run on a GPU.
 
 A first look at KO (CPU), as a sanity check only; the backtest module does the real scoring:
 
-| alpha | violation rate | mean VaR |
+| | `qcnn` | `qcnn_w1000` |
 |---|---|---|
-| 1% | 1.74% | 0.034 |
-| 2.5% | 3.91% | 0.024 |
-| 5% | 6.75% | 0.019 |
+| violation rate at 1% | 1.21% | 1.74% |
+| violation rate at 2.5% | 2.97% | 3.91% |
+| violation rate at 5% | 5.79% | 6.75% |
+| mean VaR at 1% | 0.0338 | 0.0343 |
+| mean VaR at 2.5% | 0.0250 | 0.0241 |
+| mean VaR at 5% | 0.0193 | 0.0187 |
+| days with a negative VaR at any level | 2 | 4 |
+| negative (day, alpha) entries | 2 | 5 |
 
-The QCNN under-covers at every level, in the same direction as the paper's single-stock QCNN, but less
-severely. On 5 days in early 2018 the 2.5% or 5% VaR is *negative*: the network forecasts a positive
-5% quantile, which is economically absurd. This is the data-hunger / extrapolation failure from section 6,
-seen in practice. It is left visible rather than clipped. Clipping would be a further undocumented
-deviation, and tuning the method on these results would be data snooping.
+How to read it:
+
+- Both variants violate too often at every level. `qcnn` is closer to the target on this one symbol. One
+  symbol and one seed cannot show whether that holds in general.
+- `qcnn` and `qcnn_w1000` give identical forecasts for the first 250 days, because both first fits see the
+  same 1000 days with the same seed.
+- A negative VaR means the network says that even the bad-case return is a *gain*, which is absurd. For
+  `qcnn` they are the 5% level on 1987-12-18 and 1987-12-24. For `qcnn_w1000` they are the 2.5% or 5% level
+  on four days in 2018 (2018-02-15 to 2018-06-07).
+- They are left visible rather than clipped. Clipping would be a further undocumented deviation, and
+  tuning the method on these results would be data snooping.

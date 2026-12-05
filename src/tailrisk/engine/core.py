@@ -32,6 +32,10 @@ def forecast(model: RiskModel, returns: pd.Series, cfg: EngineConfig, symbol: st
     The row for date ``returns.index[i]`` (i >= window) is produced from ``returns[:i]`` only:
     the model receives slices that end strictly before day i. Output columns are
     MultiIndex ``(measure, alpha)``; index is ``returns.index[cfg.window:]``.
+
+    ``train_window`` is a maximum. Beyond the engine window, early fits use all the history there
+    is (at least ``cfg.window`` returns), which grows to ``train_window`` and then rolls, so every
+    method forecasts the same dates.
     """
     if not returns.index.is_monotonic_increasing or returns.isna().any():
         raise ValueError("returns must be sorted and NaN-free")
@@ -44,9 +48,8 @@ def forecast(model: RiskModel, returns: pd.Series, cfg: EngineConfig, symbol: st
     refit_every = cfg.refit_every or model.refit_every
     train_len = model.train_window or w
     lookback = model.lookback or w
-    first = max(w, train_len, lookback)
-    if first != w:
-        raise ValueError("train_window and lookback must not exceed the engine window")
+    if lookback > w:
+        raise ValueError("lookback must not exceed the engine window")
 
     days = np.arange(w, n)
     out: dict[Key, np.ndarray]
@@ -62,7 +65,7 @@ def forecast(model: RiskModel, returns: pd.Series, cfg: EngineConfig, symbol: st
         params = None
         for j, t in enumerate(days):
             if j % refit_every == 0:
-                params = model.fit(r[t - train_len:t], _rng(cfg.seed, symbol, j // refit_every))
+                params = model.fit(r[max(0, t - train_len):t], _rng(cfg.seed, symbol, j // refit_every))
             pred = model.predict(params, r[t - lookback:t], alphas)
             for k in keys:
                 out[k][j] = pred[k]

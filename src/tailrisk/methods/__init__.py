@@ -18,6 +18,7 @@ REGISTRY: dict[str, str] = {
     "hdi_empirical": "tailrisk.methods.hdi:EmpiricalHDI",
     "hdi_kde": "tailrisk.methods.hdi:KDEHDI",
     "qcnn": "tailrisk.methods.qcnn:QuantileCNN",
+    "qcnn_w1000": "tailrisk.methods.qcnn:QuantileCNNW1000",
 }
 
 

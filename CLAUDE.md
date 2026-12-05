@@ -30,6 +30,10 @@ backtests, credit-default models.
   with mass `1 - 2 alpha` (5% VaR maps to the 90% HDI). For a symmetric unimodal density it equals the
   alpha-quantile; departures measure asymmetry or multimodality. The mass below the bound is in `[0, 2 alpha]`.
   It is scored at the nominal alpha like any VaR, and its empirical violation rate is reported.
+- **Quantile CNN** (2026-12-03): trains on one symbol at a time (the paper's single-stock variant; cross-asset
+  training is out of scope, and the report says so). The training window grows from 1000 to a maximum of 2500
+  days, then rolls; forecasts start on the same date as the other methods. The 1000-day version is kept as
+  `qcnn_w1000`. The report states that `qcnn` sees more history than the other methods.
 - **Architecture**: every risk method is an independent module on a common engine (see below).
 
 ## Architecture and rules
