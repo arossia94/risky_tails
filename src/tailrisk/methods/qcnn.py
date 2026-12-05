@@ -211,7 +211,9 @@ class QuantileCNN(RiskModel):
 
         gen = torch.Generator(device="cpu").manual_seed(int(rng.integers(2 ** 63)))
         net = self._build(gen, z[:n_tr])
-        opt = torch.optim.Adadelta(net.parameters(), lr=self.lr, rho=self.rho, eps=self.eps)
+        # foreach: one call per update op for all 14 parameter tensors instead of a Python loop over
+        # them (same elementwise ops, so bit-identical; on CUDA it is already torch's default).
+        opt = torch.optim.Adadelta(net.parameters(), lr=self.lr, rho=self.rho, eps=self.eps, foreach=True)
 
         best_loss, best_state, best_epoch, wait, epoch = np.inf, None, 0, 0, 0
         for epoch in range(1, self.max_epochs + 1):
