@@ -194,10 +194,32 @@ reproducible.
 **A second finite-sample effect: a noisy split.** The width of the k-point interval, as a function
 of its start, is flat near its minimum. The start, and with it the split of the excluded points
 between the tails, converges only at rate `n^(-1/3)`, not `n^(-1/2)` (cube-root asymptotics). On
-N(0, 1) at alpha = 5%, the standard deviation of the empirical level is 0.010 / 0.0050 / 0.0043 /
-0.0022 at n = 1000 / 4000 / 20,000 / 80,000. The KDE level has 0.0042 / 0.0026 / 0.0015, close to
-the binomial `sqrt(alpha(1 - alpha)/n)`. This is why EmpiricalHDI violates more often than its own
-level predicts.
+N(0, 1) at alpha = 5%, the standard deviation of the level is:
+
+| n | EmpiricalHDI | KDEHDI | binomial `sqrt(alpha(1 - alpha)/n)` |
+|---|---|---|---|
+| 1000 | 0.0098 | 0.0043 | 0.0069 |
+| 4000 | 0.0063 | 0.0025 | 0.0034 |
+| 20,000 | 0.0039 | 0.0014 | 0.0015 |
+
+So the empirical level is noisier than binomial, and the KDE level is less noisy at small n.
+
+**The reported level is not the true chance of a violation.** On i.i.d. data (4000 windows of n = 1000)
+the true chance is known. The average over windows, in %, is:
+
+| data | alpha | EmpiricalHDI level / true | KDEHDI level / true | historical true |
+|---|---|---|---|---|
+| normal | 1% | 1.01 / 1.23 | 1.00 / 0.90 | 1.10 |
+| normal | 2.5% | 2.50 / 2.79 | 2.50 / 2.28 | 2.60 |
+| normal | 5% | 4.98 / 5.34 | 5.00 / 4.65 | 5.09 |
+| t3 | 1% | 1.00 / 1.20 | 0.87 / 0.96 | 1.10 |
+| t3 | 2.5% | 2.49 / 2.74 | 2.43 / 2.45 | 2.60 |
+| t3 | 5% | 4.99 / 5.30 | 4.98 / 4.88 | 5.08 |
+
+EmpiricalHDI violates 0.2 to 0.4 points more often than its level says, even with no volatility clustering.
+A likely reason is that the interval is chosen to be shortest on the same points that define its level;
+this mechanism has not been isolated. On real data the gap is larger at all three levels, so it is not the
+whole story there. KDE smoothing widens the fitted density, which tends to lower its true chance.
 
 ## 8. KDEHDI in detail
 
