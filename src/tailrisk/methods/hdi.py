@@ -251,10 +251,13 @@ def _mass_curve(dx: np.ndarray, f: np.ndarray):
     d_p = np.concatenate([p, -p], axis=1)
     d_q = np.concatenate([q, -q], axis=1)
     order = np.argsort(-values, axis=1, kind="stable")
-    values = np.take_along_axis(values, order, axis=1)
-    cf = np.cumsum(np.take_along_axis(d_f, order, axis=1), axis=1)
-    cp = np.cumsum(np.take_along_axis(d_p, order, axis=1), axis=1)
-    cq = np.cumsum(np.take_along_axis(d_q, order, axis=1), axis=1)
+    # Sort every array by ``order`` through flat positions: a 1-D gather, cheaper than four
+    # take_along_axis calls (each builds a 2-D fancy index). Same elements, same result.
+    flat = order + values.shape[1] * np.arange(order.shape[0])[:, None]
+    values = values.ravel()[flat]
+    cf = np.cumsum(d_f.ravel()[flat], axis=1)
+    cp = np.cumsum(d_p.ravel()[flat], axis=1)
+    cq = np.cumsum(d_q.ravel()[flat], axis=1)
     mass = cf + cp - cq * values * values
     return values, mass, cf, cp, cq
 
