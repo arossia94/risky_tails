@@ -92,3 +92,21 @@ def test_real_hdi_methods_produce_level_columns(tmp_path):
     assert t[backtest.LEVEL_COLUMNS].notna().all().all()
     assert (t["level_mean"] <= 2 * t["alpha"]).all() and t["level_p"].between(0, 1).all()
     assert res["pooled"][backtest.LEVEL_COLUMNS].notna().all().all()
+
+
+@needs_data
+def test_n_jobs_gives_the_same_outputs(tmp_path):
+    """``--n-jobs 2`` runs the forecasts in worker processes; files and tables equal the serial run."""
+    names = ["historical", "gaussian", "hdi_empirical"]
+    common = ["--symbols", SYMBOL, "--methods", *names, "--window", "250",
+              "--start", "2015-01-01", "--end", "2019-12-31"]
+    serial = run.main([*common, "--reports-dir", str(tmp_path / "serial")])
+    parallel = run.main([*common, "--reports-dir", str(tmp_path / "parallel"), "--n-jobs", "2"])
+    for name in names:
+        pd.testing.assert_frame_equal(
+            pd.read_parquet(tmp_path / "parallel" / "forecasts" / SYMBOL / f"{name}.parquet"),
+            pd.read_parquet(tmp_path / "serial" / "forecasts" / SYMBOL / f"{name}.parquet"), check_exact=True)
+    for key in ("by_symbol", "pooled", "dm"):
+        pd.testing.assert_frame_equal(parallel[key], serial[key], check_exact=True)
+    assert parallel["manifest"]["config"]["n_jobs"] == 2
+    assert parallel["manifest"]["timings_seconds"] == {} and parallel["manifest"]["total_seconds"] > 0

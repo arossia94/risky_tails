@@ -1,6 +1,6 @@
 """CLI: data -> engine -> forecasts -> backtest tables.
 
-    python -m tailrisk.run [--methods historical gaussian ...] [--symbols IBM QQQ ...]
+    python -m tailrisk.run [--methods historical gaussian ...] [--symbols IBM QQQ ...] [--n-jobs 6]
 
 Writes ``reports/forecasts/<symbol>/<method>.parquet`` (via the engine) and
 ``reports/backtest/{by_symbol,pooled,dm_pairwise}.csv`` plus ``manifest.json``.
@@ -59,8 +59,13 @@ def instantiate(names: list[str]) -> dict[str, RiskModel]:
 def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path | None = None,
         window: int = config.WINDOW, alphas=config.ALPHAS, seed: int = config.SEED,
         start=None, end=None, hdi_methods=None, refit_every: int | None = None,
-        use_fast_path: bool = True) -> dict[str, pd.DataFrame]:
-    """Run ``models`` on ``symbols`` and write forecasts, tables and the manifest."""
+        use_fast_path: bool = True, n_jobs: int = 1) -> dict[str, pd.DataFrame]:
+    """Run ``models`` on ``symbols`` and write forecasts, tables and the manifest.
+
+    ``n_jobs > 1`` computes the (symbol, method) forecasts in that many worker processes
+    (``engine.run_many``). The forecasts are identical to a serial run; only the timings change:
+    the manifest then records the total wall time, not a time per (symbol, method).
+    """
     reports_dir = Path(reports_dir) if reports_dir is not None else data.REPORTS_DIR
     bt_dir = reports_dir / "backtest"
     bt_dir.mkdir(parents=True, exist_ok=True)
@@ -72,12 +77,18 @@ def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path |
 
     forecasts: dict[tuple[str, str], pd.DataFrame] = {}
     timings: dict[str, float] = {}
-    for symbol in symbols:
-        for name, model in models.items():
-            t0 = time.perf_counter()
-            forecasts.update(run_many({name: model}, {symbol: returns[symbol]}, cfg,
-                                      out_dir=reports_dir / "forecasts"))
-            timings[f"{symbol}/{name}"] = round(time.perf_counter() - t0, 3)
+    t_start = time.perf_counter()
+    if n_jobs > 1:
+        forecasts.update(run_many(dict(models), {s: returns[s] for s in symbols}, cfg,
+                                  out_dir=reports_dir / "forecasts", n_jobs=n_jobs))
+    else:
+        for symbol in symbols:
+            for name, model in models.items():
+                t0 = time.perf_counter()
+                forecasts.update(run_many({name: model}, {symbol: returns[symbol]}, cfg,
+                                          out_dir=reports_dir / "forecasts"))
+                timings[f"{symbol}/{name}"] = round(time.perf_counter() - t0, 3)
+    wall = round(time.perf_counter() - t_start, 3)
 
     by_symbol = backtest.backtest_table(returns, forecasts, hdi_methods)
     pooled = backtest.pooled_table(by_symbol, forecasts)
@@ -95,13 +106,13 @@ def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path |
                  "last_return_date": str(max(r.index.max() for r in returns.values()).date())},
         "config": {"window": window, "alphas": list(alphas), "seed": seed, "refit_every": refit_every,
                    "use_fast_path": use_fast_path, "start": str(start or config.START.date()),
-                   "end": str(end or config.END.date())},
+                   "end": str(end or config.END.date()), "n_jobs": n_jobs},
         "symbols": list(symbols),
         "hdi_methods": list(hdi_methods),
         "methods": {n: {"class": type(m).__name__, "hyperparameters": _hyperparameters(m)}
                     for n, m in models.items()},
         "timings_seconds": timings,
-        "total_seconds": round(sum(timings.values()), 3),
+        "total_seconds": wall,
     }
     (bt_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
     return {"by_symbol": by_symbol, "pooled": pooled, "dm": dm, "manifest": manifest}
@@ -116,13 +127,16 @@ def main(argv: list[str] | None = None, models: Mapping[str, RiskModel] | None =
     p.add_argument("--window", type=int, default=config.WINDOW)
     p.add_argument("--start", default=None, help="first return date (default config.START)")
     p.add_argument("--end", default=None, help="last return date (default config.END)")
+    p.add_argument("--n-jobs", type=int, default=1,
+                   help="worker processes for the forecasts (default 1; results are identical)")
     args = p.parse_args(argv)
     if models is None:
         names = args.methods if args.methods is not None else methods.available()
         models = instantiate(names)
     if not models:
         raise SystemExit("no methods to run")
-    return run(models, args.symbols, args.reports_dir, window=args.window, start=args.start, end=args.end)
+    return run(models, args.symbols, args.reports_dir, window=args.window, start=args.start, end=args.end,
+               n_jobs=args.n_jobs)
 
 
 if __name__ == "__main__":
