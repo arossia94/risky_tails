@@ -76,3 +76,27 @@ def test_matches_golden(method, symbol, n, returns):
                               f"{np.max(np.abs(got.to_numpy() - want.to_numpy())):.3g})"
     else:
         np.testing.assert_allclose(got.to_numpy(), want.to_numpy(), rtol=rtol, atol=0.0)
+
+
+def test_run_many_in_worker_processes_matches_golden(returns, tmp_path):
+    """``run_many(n_jobs=2)`` computes in worker processes and must write the golden bits. By
+    default on the fast deterministic methods; with ``TAILRISK_GOLDEN_FULL=1`` on every golden
+    method and symbol (the CNNs on their reduced configuration)."""
+    from tailrisk import methods
+    from tailrisk.engine import run_many
+
+    names = [m for m in MANIFEST["methods"] if m in methods.available()]
+    if not FULL:
+        names = [m for m in names if m in ("historical", "gaussian", "hdi_empirical")]
+    cfg = EngineConfig(window=MANIFEST["window"], alphas=tuple(MANIFEST["alphas"]), seed=MANIFEST["seed"])
+    by_length: dict[int | None, list[str]] = {}
+    for name in names:
+        by_length.setdefault(MANIFEST["methods"][name]["n_returns"], []).append(name)
+    for n, group in by_length.items():
+        series = {s: (returns[s] if n is None else returns[s].iloc[:n]) for s in MANIFEST["symbols"]}
+        run_many({m: methods.get(m)() for m in group}, series, cfg, out_dir=tmp_path, n_jobs=2)
+    for name in names:
+        for symbol in MANIFEST["symbols"]:
+            got = pd.read_parquet(tmp_path / symbol / f"{name}.parquet")
+            want = pd.read_parquet(GOLDEN / symbol / f"{name}.parquet")
+            pd.testing.assert_frame_equal(got, want, check_exact=True)

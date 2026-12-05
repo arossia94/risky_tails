@@ -89,14 +89,30 @@ def unflatten(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def run_many(models: dict[str, RiskModel], returns: dict[str, pd.Series], cfg: EngineConfig,
-             out_dir=None) -> dict[tuple[str, str], pd.DataFrame]:
-    """Run every model on every symbol; optionally write ``out_dir/<symbol>/<model>.parquet``."""
+             out_dir=None, n_jobs: int = 1) -> dict[tuple[str, str], pd.DataFrame]:
+    """Run every model on every symbol; optionally write ``out_dir/<symbol>/<model>.parquet``.
+
+    ``n_jobs > 1`` computes the (symbol, model) forecasts in that many worker processes. Each
+    forecast depends only on (model, series, cfg, symbol), and its random streams come from
+    (seed, symbol, refit index), so the results are identical to ``n_jobs=1``; only the wall time
+    changes. Models must be picklable. Files are written by this process, in the serial order.
+    Workers are started with "spawn" on Windows: a calling script needs an
+    ``if __name__ == "__main__":`` guard. Each worker costs a few seconds to start (imports, and
+    for torch models the first-fit warm-up), so it pays off for long tasks such as the CNNs.
+    """
+    from concurrent.futures import ProcessPoolExecutor
+    from contextlib import nullcontext
     from pathlib import Path
 
-    results = {}
-    for symbol, series in returns.items():
-        for name, model in models.items():
-            frame = forecast(model, series, cfg, symbol=symbol)
+    tasks = [(symbol, name) for symbol in returns for name in models]
+    with ProcessPoolExecutor(n_jobs) if n_jobs > 1 else nullcontext() as pool:
+        if pool is None:
+            frames = (forecast(models[name], returns[symbol], cfg, symbol) for symbol, name in tasks)
+        else:
+            futures = [pool.submit(forecast, models[name], returns[symbol], cfg, symbol) for symbol, name in tasks]
+            frames = (future.result() for future in futures)
+        results = {}
+        for (symbol, name), frame in zip(tasks, frames):
             results[(symbol, name)] = frame
             if out_dir is not None:
                 path = Path(out_dir) / symbol / f"{name}.parquet"
