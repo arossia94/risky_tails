@@ -32,8 +32,8 @@ Suggested figures. Adapt them to what the data shows:
 - Methods: VaR paths of all methods over one symbol, zoomed on 1987, 2008, 2020 and 2022, with
   violations marked. One window's density with the alpha-quantile and the HDI lower bound overlaid, in a
   symmetric, a skewed and a bimodal case: the picture that explains the HDI idea.
-- Results: empirical violation rate against nominal alpha per method, with the Wilson CIs (HDI shown
-  against both alpha and alpha/2 for reference), a Kupiec/Christoffersen p-value heatmap (symbol x method),
+- Results: empirical violation rate against nominal alpha per method, with the Wilson CIs (for the HDI
+  methods, also against their mean implied level, the `level_mean` column), a Kupiec/Christoffersen p-value heatmap (symbol x method),
   mean pinball loss ranks, a DM pairwise matrix, and violation clustering (time between violations).
 
 ## 2. Dashboard notebook (`notebooks/overview.ipynb`)
@@ -44,7 +44,9 @@ notebook never re-runs the backtest. Sections:
 2. **The data**: source, license, adjustment, universe and period, coverage, then the stylized facts
    (fat tails, skew, volatility clustering) with plots and plain-language commentary.
 3. **The methods**: intuition and one key formula each, linking to `docs/methods/`. The HDI-versus-quantile
-   picture.
+   picture. The HDI-VaR at level alpha is the lower end of the `1 - 2 alpha` HDI, so it equals the usual
+   VaR for a symmetric unimodal density. There are two CNN versions: `qcnn` trains on up to 2500 days, and
+   `qcnn_w1000` on the same 1000 days as every other method.
 4. **Results**: coverage, independence, scoring, and how methods differ in calm against crisis periods,
    with discussion after each plot (what it shows and what it does not).
 5. **Conclusions and limitations**.
@@ -61,7 +63,10 @@ notebook must read well with all outputs saved, on GitHub, without a kernel. Exe
   compiles `reports/report.pdf` with `latexmk -pdf` (MiKTeX is installed). The .tex must compile on its own.
 - Content: abstract, data, methods (with formulas), evaluation protocol, results, the HDI finding,
   performance (from `docs/performance.md`), limitations (survivorship of current constituents, Yahoo data
-  quality, low power at 1%, multiple testing), and references. Audience: a technical reader skimming a
+  quality, low power at 1%, multiple testing, CNN results from a single seed, the single-stock CNN
+  rather than the paper's cross-asset one, and coverage tests that assume independent days), and
+  references. Whenever `qcnn` is compared with another method, say that it sees more history, and that
+  its difference from `qcnn_w1000` mixes more data with more training steps. Audience: a technical reader skimming a
   portfolio project. Every claim must match the numbers.
 
 ## Finish with
