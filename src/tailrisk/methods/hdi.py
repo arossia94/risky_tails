@@ -340,7 +340,9 @@ class KDEHDI(RiskModel):
         Grid margin beyond the extreme points, in bandwidths (default 6: the kernel mass outside
         is below 1e-9 of one point's weight).
     batch : int
-        Windows per block in the vectorized path (memory only; results do not depend on it).
+        Windows per block in the vectorized path. Results do not depend on it. The default 16
+        keeps a block's ``(batch, 2 * grid_size)`` work arrays (0.5 MB each) in the CPU cache;
+        256 was 1.5x slower (docs/performance.md).
     """
 
     name = "hdi_kde"
@@ -348,7 +350,7 @@ class KDEHDI(RiskModel):
     refit_every = 1
 
     def __init__(self, bandwidth: str | float = "silverman", grid_size: int = 2048, pad: float = 6.0,
-                 batch: int = 256):
+                 batch: int = 16):
         if isinstance(bandwidth, str) and bandwidth not in BANDWIDTH_RULES:
             raise ValueError(f"unknown bandwidth rule {bandwidth!r}")
         if grid_size < 16:
