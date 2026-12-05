@@ -211,10 +211,11 @@ def kde_grid(x: np.ndarray, h: np.ndarray, grid_size: int, pad: float) -> tuple[
               + np.bincount(flat + 1, weights=w.ravel(), minlength=rows * g)).reshape(rows, g)
 
     # Sampled kernel on the circular offsets of an FFT of length 2g: 0..g, then -(g-1)..-1.
+    # The kernel is even: evaluate offsets 0..g and mirror g-1..1 (bit-identical, z only flips sign).
     length = 2 * g
-    offsets = np.concatenate([np.arange(g + 1), np.arange(-g + 1, 0)])
-    z = offsets[None, :] * (dx / h)[:, None]
-    kernel = np.exp(-0.5 * z * z) / (_SQRT_2PI * h[:, None])
+    z = np.arange(g + 1)[None, :] * (dx / h)[:, None]
+    half = np.exp(-0.5 * z * z) / (_SQRT_2PI * h[:, None])
+    kernel = np.concatenate([half, half[:, g - 1:0:-1]], axis=1)
     padded = np.zeros((rows, length))
     padded[:, :g] = counts
     f = np.fft.irfft(np.fft.rfft(padded, axis=1) * np.fft.rfft(kernel, axis=1), n=length, axis=1)[:, :g]
