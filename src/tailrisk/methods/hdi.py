@@ -41,6 +41,7 @@ import math
 from typing import Any, Sequence
 
 import numpy as np
+from scipy import fft
 from scipy.special import ndtr
 
 from tailrisk.engine.base import Key, RiskModel
@@ -218,7 +219,9 @@ def kde_grid(x: np.ndarray, h: np.ndarray, grid_size: int, pad: float) -> tuple[
     kernel = np.concatenate([half, half[:, g - 1:0:-1]], axis=1)
     padded = np.zeros((rows, length))
     padded[:, :g] = counts
-    f = np.fft.irfft(np.fft.rfft(padded, axis=1) * np.fft.rfft(kernel, axis=1), n=length, axis=1)[:, :g]
+    # scipy.fft: the same pocketfft algorithm as numpy.fft (bit-identical output), but it transforms
+    # several rows per SIMD pass.
+    f = fft.irfft(fft.rfft(padded, axis=1) * fft.rfft(kernel, axis=1), n=length, axis=1)[:, :g]
     f = np.maximum(f, 0.0) / n
     total = dx * (f.sum(axis=1) - 0.5 * (f[:, 0] + f[:, -1]))
     return x0, dx, f / total[:, None]
