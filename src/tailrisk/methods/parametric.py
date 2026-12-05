@@ -98,9 +98,12 @@ class StudentT(RiskModel):
 
     def predict(self, params: Any, recent: np.ndarray, alphas: Sequence[float]) -> dict[Key, float]:
         mu, s, nu = params
+        # One scipy.stats call for all alphas: its per-call overhead, not the math, is the cost.
+        # The formulas below still run on scalars, one alpha at a time (np.float64 ``** 2`` is not
+        # always bit-equal to the array version), so the output is unchanged to the bit.
+        t_a = stats.t.ppf(alphas, nu)
         out: dict[Key, float] = {}
-        for a in alphas:
-            ta = stats.t.ppf(a, nu)
+        for a, ta, g in zip(alphas, t_a, stats.t.pdf(t_a, nu)):
             out[("var", a)] = float(-(mu + s * ta))
-            out[("es", a)] = float(-mu + s * stats.t.pdf(ta, nu) / a * (nu + ta ** 2) / (nu - 1))
+            out[("es", a)] = float(-mu + s * g / a * (nu + ta ** 2) / (nu - 1))
         return out
