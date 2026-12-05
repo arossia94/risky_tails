@@ -1,6 +1,6 @@
 ---
 name: qcnn
-description: Phase 1. Reproduces the quantile CNN of Chen et al. (arXiv:1908.07978) as an independent RiskModel module on the common engine.
+description: Phase 1. Reproduces the quantile CNN of Petneházi (arXiv:1908.07978) as an independent RiskModel module on the common engine.
 model: opus
 tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell, WebSearch, WebFetch
 ---

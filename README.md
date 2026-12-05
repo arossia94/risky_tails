@@ -10,7 +10,7 @@ A comparison of tail-risk measures on daily equity returns (private, work in pro
 1. **VaR** — historical, parametric (Gaussian / Student-t)
 2. **ES (CVaR)** — same estimators
 3. **HDI-VaR** — the alpha-level VaR is the lower end of the `1 - 2 alpha` highest-density region of the return distribution (equal to the usual VaR for a symmetric unimodal density). New method proposed in this repo.
-4. **Quantile CNN** — Chen et al., [arXiv:1908.07978](https://arxiv.org/pdf/1908.07978)
+4. **Quantile CNN** — Petneházi, [arXiv:1908.07978](https://arxiv.org/pdf/1908.07978)
 
 ## Evaluation
 Rolling out-of-sample forecasts, scored with Kupiec (unconditional coverage),

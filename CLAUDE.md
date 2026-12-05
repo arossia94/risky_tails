@@ -9,7 +9,7 @@ Compare one-day-ahead risk from:
 2. **ES / CVaR**: the same estimators
 3. **HDI bound**: the lower end of the highest-density region of the predictive return distribution
    (empirical shortest interval and KDE region). The author's hypothesis is that it picks up lower-tail modes.
-4. **Quantile CNN**: Chen et al., [arXiv:1908.07978](https://arxiv.org/abs/1908.07978)
+4. **Quantile CNN**: Petneházi, [arXiv:1908.07978](https://arxiv.org/abs/1908.07978)
 
 Evaluation: rolling out-of-sample forecasts scored with Kupiec, Christoffersen, pinball loss,
 Diebold-Mariano and the Fissler-Ziegel loss.
