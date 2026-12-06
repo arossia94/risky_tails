@@ -1,7 +1,12 @@
 # Risky Tails
 
 A comparison of one-day-ahead lower-tail risk forecasts on daily equity returns, using classical
-statistical and machine-learning methods (private, work in progress).
+statistical and machine-learning methods.
+
+**Status: work in progress.** The methods, the backtest and a performance pass are done, and an independent
+statistical review of the results is under way. The written report (`.md`, `.tex`, `.pdf`) and a dashboard
+notebook (`notebooks/overview.ipynb`) come next. Until then the numbers in `reports/backtest/` are
+preliminary.
 
 ## Data
 [TroveLedger](https://huggingface.co/datasets/Traders-Lab/TroveLedger) (Hugging Face, CC BY-NC-SA 4.0;
@@ -34,11 +39,27 @@ Each method is an independent module on a common rolling engine; the contract is
 ## Evaluation
 Rolling out-of-sample forecasts, scored with Kupiec (unconditional coverage), Christoffersen
 (independence), pinball loss, Diebold-Mariano, and the Fissler-Ziegel (FZ0) loss for VaR and ES jointly.
-The HDI-VaR is scored at its nominal alpha like any VaR, and its own implied level is reported next to it.
+The HDI-VaR is scored at its nominal alpha like any VaR, and its own implied level is reported next to it,
+with a coverage test against that level. What each test checks, and how to read the tables, is in
+[docs/methods/backtesting.md](docs/methods/backtesting.md).
 
 ```
-python -m tailrisk.run            # forecasts and backtest tables in reports/backtest/
+python -m tailrisk.run --n-jobs 6   # forecasts in reports/forecasts/, tables in reports/backtest/
 ```
+
+The full run (20 symbols, 7 methods) takes a few hours on a laptop, most of it training the CNNs; `--n-jobs`
+runs symbols in parallel with identical results. All randomness is seeded, so a rerun on CPU gives the same
+forecasts bit for bit.
+
+## Repository layout
+| Path | Contents |
+|---|---|
+| `src/tailrisk/engine/` | rolling engine: windows, refits, seeding, alignment |
+| `src/tailrisk/methods/` | one module per method (`historical`, `parametric`, `hdi`, `qcnn`) |
+| `src/tailrisk/backtest.py`, `run.py` | tests, scores and the command-line run |
+| `docs/` | engine contract, method explainers, performance log |
+| `tests/` | unit tests, and golden forecasts that pin the outputs for performance work |
+| `benchmarks/` | timing and golden-output scripts |
 
 ## Install
 Python 3.12 with [uv](https://docs.astral.sh/uv/):
@@ -50,8 +71,10 @@ uv pip install --python .venv -e ".[dev]"     # add the dl extra (torch) for the
 ```
 
 ## License and attribution
-The data comes from TroveLedger under CC BY-NC-SA 4.0. Any derived data published from this project
-must stay non-commercial and share-alike, with attribution.
+The code is under the MIT License ([LICENSE](LICENSE)). The data comes from TroveLedger under
+CC BY-NC-SA 4.0, and the data-derived files in this repository (`tests/golden/`, `reports/backtest/`) are
+distributed under the same license: non-commercial use only, with attribution, and share-alike. Raw prices
+are not redistributed; download them with `tailrisk.data`.
 
 ## Authorship
 
