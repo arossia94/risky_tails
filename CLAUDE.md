@@ -1,7 +1,7 @@
 # risky_tails
 
 A portfolio project showcasing probability skills on a financial risk task: compare lower-tail risk
-forecasts on daily equity returns. Private for now; to be made public once polished.
+forecasts on daily equity returns. The repository is public; keep it presentable.
 
 ## Scope
 Compare one-day-ahead risk from:
