@@ -18,6 +18,56 @@ That single statement has two parts, and the tests split it:
 A good VaR forecast has `I_t` i.i.d. Bernoulli(alpha). The tests below check this hypothesis; the scoring
 rules compare forecasts without needing it to hold.
 
+### Why a correct forecast gives i.i.d. violations
+Independence is not automatic. `I_t` depends on `r_t` and on `VaR_t`, which is computed from past returns, and
+returns are not independent (volatility clusters). Each `I_t` being Bernoulli(alpha) on its own says nothing
+about the joint law. What gives independence is the condition on the *conditional* probability.
+
+Let `F_{t-1}` be the information up to day t-1. It contains all past returns and forecasts, so it also
+contains `I_1, ..., I_{t-1}`. Assume
+
+    P(I_t = 1 | F_{t-1}) = alpha   for every t, whatever the past.
+
+Take `A = {I_1 = i_1, ..., I_{n-1} = i_{n-1}}` and `B = {I_n = i_n}`. Then
+
+    P(A and B) = E[ 1_A 1_B ]                  (a probability is the expectation of an indicator)
+               = E[ E[ 1_A 1_B | F_{n-1} ] ]   (tower property)
+               = E[ 1_A P(B | F_{n-1}) ]       (A is known given F_{n-1}, so 1_A comes out)
+
+The expectation is there because `P(B | F_{n-1})` is in general a random variable: the chance of a violation
+tomorrow depends on which past occurred. It is the law of total probability for a continuous past; with
+countably many pasts it reads `sum over pasts w in A of P(B | past = w) P(past = w)`.
+
+Under the assumption, `P(B | F_{n-1}) = alpha^{i_n} (1 - alpha)^{1 - i_n}` is the same constant for every past,
+so it comes out of the expectation:
+
+    P(A and B) = alpha^{i_n} (1 - alpha)^{1 - i_n} P(A)
+
+and by induction `P(I_1 = i_1, ..., I_n = i_n) = prod_t alpha^{i_t} (1 - alpha)^{1 - i_t}`: the `I_t` are
+i.i.d. Bernoulli(alpha), and the count is Binomial(n, alpha).
+
+- **The martingale wording.** The literature (Christoffersen 1998) writes the condition as
+  `E[I_t - alpha | F_{t-1}] = 0`, i.e. `I_t - alpha` is a martingale difference sequence. In general a
+  martingale difference sequence only has *uncorrelated* terms (ARCH returns have conditional mean 0 but a
+  conditional variance that depends on the past). The binary case is special: a {0, 1} variable's
+  distribution is fixed by its mean, so a constant conditional mean fixes the whole conditional law, which
+  is the step the induction uses.
+- **Volatility clustering alone does not make violations dependent.** If the forecast tracks the conditional
+  quantile exactly, the `I_t` are independent even though the returns are not. Violations cluster only when
+  `P(I_t = 1 | F_{t-1})` moves with the past, for example for a model that reacts slowly to volatility: the
+  true probability rises above alpha in turbulent periods and falls below it in calm ones.
+- **What the tests split.** A wrong *level* (the conditional probability differs from alpha on average) is what
+  Kupiec detects; a wrong *timing* (alpha on average but varying with the past) is what Christoffersen detects.
+- **Varying levels (the HDI implied-level test, below).** Now `P(I_t = 1 | F_{t-1}) = p_t`, where `p_t` is
+  computed from the past. The expectation step leaves `E[ 1_A p_n^{i_n} (1 - p_n)^{1 - i_n} ]`, and `p_n` is a
+  random variable that depends on the past, *including* `I_1, ..., I_{n-1}`, so it does not come out as a
+  constant and the joint law does not factorize. Only if the `p_t` were fixed numbers would the `I_t` be
+  independent Bernoulli(`p_t`) with a Poisson-binomial count. What does hold in general: `M_n = sum_t (I_t - p_t)`
+  is a martingale with mean 0 and predictable variance `sum_t p_t (1 - p_t)`, so `level_z` is asymptotically
+  N(0, 1) by the martingale central limit theorem (when that variance grows without bound). The exact
+  Poisson-binomial p-value treats the realised `p_t` as fixed: it is a close approximation, not an exact
+  result.
+
 ## Kupiec proportion of failures (unconditional coverage)
 - Null: `I_t` i.i.d. Bernoulli(alpha). With x violations in n days, the likelihood ratio is
   `LR_uc = -2 [ l(alpha) - l(x/n) ]`, `l(p) = x ln p + (n-x) ln(1-p)`, asymptotically chi2(1).
