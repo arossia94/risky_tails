@@ -1,0 +1,183 @@
+{
+  "created_utc": "2026-12-05T22:47:54+00:00",
+  "git_commit": "d7cc63d8ea40885cc029ef840f69824f6737b099",
+  "git_dirty": true,
+  "data": {
+    "repo": "Traders-Lab/TroveLedger",
+    "revision": "43318d304e0bced69607e194bf7b3ecf529626f9",
+    "first_return_date": "1980-01-02",
+    "last_return_date": "2026-11-13"
+  },
+  "config": {
+    "window": 1000,
+    "alphas": [
+      0.01,
+      0.025,
+      0.05
+    ],
+    "seed": 20261122,
+    "refit_every": null,
+    "use_fast_path": true,
+    "start": "1980-01-01",
+    "end": "2026-11-13",
+    "n_jobs": 6
+  },
+  "symbols": [
+    "IBM",
+    "TXN",
+    "GE",
+    "BA",
+    "CAT",
+    "JNJ",
+    "MRK",
+    "KO",
+    "PG",
+    "MO",
+    "MCD",
+    "DIS",
+    "AXP",
+    "HAL",
+    "QQQ",
+    "SIE.DE",
+    "ALV.DE",
+    "DBK.DE",
+    "BAS.DE",
+    "SAP.DE"
+  ],
+  "hdi_methods": [
+    "hdi_empirical",
+    "hdi_kde"
+  ],
+  "methods": {
+    "historical": {
+      "class": "HistoricalSimulation",
+      "hyperparameters": {
+        "measures": [
+          "var",
+          "es"
+        ],
+        "refit_every": 1,
+        "train_window": null,
+        "lookback": null
+      }
+    },
+    "gaussian": {
+      "class": "Gaussian",
+      "hyperparameters": {
+        "measures": [
+          "var",
+          "es"
+        ],
+        "refit_every": 1,
+        "train_window": null,
+        "lookback": null
+      }
+    },
+    "student_t": {
+      "class": "StudentT",
+      "hyperparameters": {
+        "nu_min": 2.05,
+        "nu_max": 100.0,
+        "measures": [
+          "var",
+          "es"
+        ],
+        "refit_every": 5,
+        "train_window": null,
+        "lookback": null
+      }
+    },
+    "hdi_empirical": {
+      "class": "EmpiricalHDI",
+      "hyperparameters": {
+        "measures": [
+          "var",
+          "es",
+          "level"
+        ],
+        "refit_every": 1,
+        "train_window": null,
+        "lookback": null
+      }
+    },
+    "hdi_kde": {
+      "class": "KDEHDI",
+      "hyperparameters": {
+        "bandwidth": "silverman",
+        "grid_size": 2048,
+        "pad": 6.0,
+        "batch": 16,
+        "measures": [
+          "var",
+          "es",
+          "level"
+        ],
+        "refit_every": 1,
+        "train_window": null,
+        "lookback": null
+      }
+    },
+    "qcnn": {
+      "class": "QuantileCNN",
+      "hyperparameters": {
+        "alphas": [
+          0.01,
+          0.025,
+          0.05
+        ],
+        "lookback": 128,
+        "train_window": 2500,
+        "refit_every": 250,
+        "n_layers": 6,
+        "channels": 8,
+        "kernel_size": 2,
+        "batch_size": 128,
+        "max_epochs": 128,
+        "lr": 1.0,
+        "rho": 0.95,
+        "eps": 1e-07,
+        "val_frac": 0.2,
+        "patience": 16,
+        "init_quantile_bias": true,
+        "device": "cpu",
+        "dtype": "torch.float32",
+        "num_threads": 1,
+        "measures": [
+          "var"
+        ]
+      }
+    },
+    "qcnn_w1000": {
+      "class": "QuantileCNNW1000",
+      "hyperparameters": {
+        "alphas": [
+          0.01,
+          0.025,
+          0.05
+        ],
+        "lookback": 128,
+        "train_window": 1000,
+        "refit_every": 250,
+        "n_layers": 6,
+        "channels": 8,
+        "kernel_size": 2,
+        "batch_size": 128,
+        "max_epochs": 128,
+        "lr": 1.0,
+        "rho": 0.95,
+        "eps": 1e-07,
+        "val_frac": 0.2,
+        "patience": 16,
+        "init_quantile_bias": true,
+        "device": "cpu",
+        "dtype": "torch.float32",
+        "num_threads": 1,
+        "measures": [
+          "var"
+        ]
+      }
+    }
+  },
+  "timings_seconds": {},
+  "total_seconds": 8473.752
+}
