@@ -114,6 +114,17 @@ constant unconditional quantile also passes Kupiec. A **scoring rule** compares 
   below and positive above (convex, so a unique minimum when F is strictly increasing). Reporting
   anything else costs expected loss. A forecaster cannot gain by hedging. The test suite verifies the
   argmin on simulated data.
+- **Example.** alpha = 5%, VaR = 2%, so q = -0.02. A day with r = -0.05 is a violation and costs
+  `0.95 x 0.03 = 0.0285`; a day with r = +0.01 costs `0.05 x 0.03 = 0.0015`. Per unit of distance a violation
+  costs `(1 - alpha) / alpha = 19` times more, and that 19:1 balance is what puts the minimum at the
+  5% quantile.
+- **How much a wrong forecast costs.** Integrating the derivative from the true quantile `q*` to a
+  forecast q gives the exact excess expected loss:
+
+      E[rho_alpha(Y - q)] - E[rho_alpha(Y - q*)] = integral from q* to q of (F(x) - alpha) dx
+                                                 ~ f(q*) (q - q*)^2 / 2
+
+  It is quadratic in the error near `q*`: small errors cost little, large ones a lot.
 - **Fissler-Ziegel FZ0**: the quantile alone is not enough for ES, because ES is not elicitable on its
   own, but the pair (VaR, ES) is. With `v = -VaR`, `e = -ES` (both negative):
 
@@ -126,6 +137,22 @@ constant unconditional quantile also passes Kupiec. A **scoring rule** compares 
   methods.
 - Pinball depends on the volatility level of the symbol. Compare methods within a symbol, never levels
   between symbols.
+
+### Coverage and pinball can disagree
+The coverage tests ask "is the violation rate right?". Pinball asks "how close is the forecast to the true
+conditional quantile, day by day?". Because the excess loss is quadratic in the daily error, the two can rank
+methods differently:
+
+- A forecast that is slightly too aggressive on every day misses `q*` by a small amount each day. Its
+  violation rate is too high, so Kupiec rejects it, but the pinball cost is small.
+- A forecast that does not follow volatility (for example a long-window historical quantile) misses `q*` by a
+  lot in turbulent periods, and by a lot in the other direction in calm ones. Its overall violation rate can
+  be exactly alpha, so it passes Kupiec, but the large errors make its pinball loss high. Christoffersen
+  may catch the clustering of its violations.
+
+So a method can over-violate and still have the lowest pinball loss, if it tracks the changes in volatility
+better than the others. This is the pattern to check before reading a pinball ranking as "the best risk
+forecast": report the violation rate next to it, and test the pinball differences with Diebold-Mariano.
 
 ## Diebold-Mariano
 - For methods A and B on the same symbol and alpha, `d_t = L_A,t - L_B,t` with L the pinball loss.
