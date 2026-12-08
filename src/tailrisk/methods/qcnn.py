@@ -48,6 +48,21 @@ def _torch_threads(n: int | None):
         torch.set_num_threads(old)
 
 
+@contextmanager
+def _deterministic():
+    """Turn on torch's deterministic algorithms for the block, then restore the caller's setting.
+
+    The flag is process-wide; leaving it on would change the behaviour of any later torch code in the
+    same process (review finding L3).
+    """
+    old, old_warn = torch.are_deterministic_algorithms_enabled(), torch.is_deterministic_algorithms_warn_only_enabled()
+    torch.use_deterministic_algorithms(True)
+    try:
+        yield
+    finally:
+        torch.use_deterministic_algorithms(old, warn_only=old_warn)
+
+
 def _softplus_inv(y: np.ndarray) -> np.ndarray:
     """Inverse of softplus, for y > 0."""
     y = np.maximum(np.asarray(y, dtype=np.float64), 1e-6)
@@ -178,10 +193,9 @@ class QuantileCNN(RiskModel):
         return net.to(self.device)
 
     def fit(self, train: np.ndarray, rng: np.random.Generator) -> Any:
-        torch.use_deterministic_algorithms(True)
         if self.device.type == "cuda":
             os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-        with _torch_threads(self.num_threads):
+        with _deterministic(), _torch_threads(self.num_threads):
             return self._fit(train, rng)
 
     def _fit(self, train: np.ndarray, rng: np.random.Generator) -> Any:
@@ -254,7 +268,7 @@ class QuantileCNN(RiskModel):
         if len(r) < L:
             raise ValueError(f"need {L} recent returns, got {len(r)}")
         z = (r[-L:] - params["mu"]) / params["sd"]
-        with torch.no_grad(), _torch_threads(self.num_threads):
+        with torch.no_grad(), _deterministic(), _torch_threads(self.num_threads):
             out = params["net"](torch.tensor(z[None, :], dtype=self.dtype))
         q = out[0, :, -1].to(torch.float64).numpy()
         return params["mu"] + params["sd"] * q

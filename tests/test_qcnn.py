@@ -209,3 +209,12 @@ def test_thread_setting_restored_and_validation():
         QuantileCNN(alphas=(0.05, 0.05))
     with pytest.raises(ValueError):
         m.fit(np.zeros(20), np.random.default_rng(0))
+
+
+def test_deterministic_mode_is_restored_after_fit_and_predict():
+    assert not torch.are_deterministic_algorithms_enabled()
+    m = QuantileCNN(**SMALL)
+    params = m.fit(np.random.default_rng(0).standard_normal(200), np.random.default_rng(0))
+    assert not torch.are_deterministic_algorithms_enabled()
+    m.predict(params, np.random.default_rng(1).standard_normal(m.lookback), m.alphas)
+    assert not torch.are_deterministic_algorithms_enabled()
