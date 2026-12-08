@@ -1,0 +1,48 @@
+
+normal: 6000 i.i.d. windows of n=1000; values in percentage points
+  alpha | rule            | level  | true   | E(i+1)/(n+1) | selection | offset | sd(i)
+   0.01 | nested (model)  | 1.006 | 1.225 | 1.105        | +0.120    | +0.099 | 3.31
+   0.01 | plain ceil      | 1.006 | 1.225 | 1.105        | +0.120    | +0.099 | 3.31
+   0.01 | plain arviz k+1 | 0.954 | 1.172 | 1.053        | +0.118    | +0.099 | 3.22
+   0.01 | fixed i = a n   | 1.000 | 1.094 | 1.099        | -0.005    | +0.099 | 0.00
+   0.01 | historical (t7) |   -    | 1.093 |
+  0.025 | nested (model)  | 2.514 | 2.796 | 2.611        | +0.185    | +0.097 | 5.97
+  0.025 | plain ceil      | 2.513 | 2.797 | 2.611        | +0.186    | +0.097 | 6.02
+  0.025 | plain arviz k+1 | 2.467 | 2.751 | 2.565        | +0.186    | +0.097 | 5.92
+  0.025 | fixed i = a n   | 2.500 | 2.592 | 2.597        | -0.006    | +0.097 | 0.00
+  0.025 | historical (t7) |   -    | 2.589 |
+   0.05 | nested (model)  | 4.984 | 5.341 | 5.079        | +0.263    | +0.095 | 9.93
+   0.05 | plain ceil      | 4.985 | 5.345 | 5.080        | +0.265    | +0.095 | 10.04
+   0.05 | plain arviz k+1 | 4.947 | 5.307 | 5.042        | +0.265    | +0.095 | 9.96
+   0.05 | fixed i = a n   | 5.000 | 5.098 | 5.095        | +0.003    | +0.095 | 0.00
+   0.05 | historical (t7) |   -    | 5.093 |
+   0.01 | KDEHDI          | 1.006 | 0.902 | (1500 windows)
+  0.025 | KDEHDI          | 2.509 | 2.289 | (1500 windows)
+   0.05 | KDEHDI          | 4.993 | 4.649 | (1500 windows)
+   0.01 | KDE a-quantile  |  1.000 | 0.889 | (same windows)
+  0.025 | KDE a-quantile  |  2.500 | 2.268 | (same windows)
+   0.05 | KDE a-quantile  |  5.000 | 4.637 | (same windows)
+
+t3: 6000 i.i.d. windows of n=1000; values in percentage points
+  alpha | rule            | level  | true   | E(i+1)/(n+1) | selection | offset | sd(i)
+   0.01 | nested (model)  | 1.000 | 1.195 | 1.099        | +0.096    | +0.099 | 2.91
+   0.01 | plain ceil      | 1.000 | 1.195 | 1.099        | +0.096    | +0.099 | 2.91
+   0.01 | plain arviz k+1 | 0.949 | 1.143 | 1.048        | +0.095    | +0.099 | 2.80
+   0.01 | fixed i = a n   | 1.000 | 1.095 | 1.099        | -0.003    | +0.099 | 0.00
+   0.01 | historical (t7) |   -    | 1.094 |
+  0.025 | nested (model)  | 2.503 | 2.753 | 2.601        | +0.152    | +0.097 | 5.16
+  0.025 | plain ceil      | 2.504 | 2.753 | 2.601        | +0.152    | +0.097 | 5.16
+  0.025 | plain arviz k+1 | 2.455 | 2.702 | 2.552        | +0.150    | +0.097 | 5.05
+  0.025 | fixed i = a n   | 2.500 | 2.593 | 2.597        | -0.004    | +0.097 | 0.00
+  0.025 | historical (t7) |   -    | 2.590 |
+   0.05 | nested (model)  | 5.012 | 5.311 | 5.107        | +0.204    | +0.095 | 8.06
+   0.05 | plain ceil      | 5.011 | 5.311 | 5.106        | +0.205    | +0.095 | 8.08
+   0.05 | plain arviz k+1 | 4.958 | 5.257 | 5.053        | +0.204    | +0.095 | 8.04
+   0.05 | fixed i = a n   | 5.000 | 5.085 | 5.095        | -0.009    | +0.095 | 0.00
+   0.05 | historical (t7) |   -    | 5.080 |
+   0.01 | KDEHDI          | 0.876 | 0.958 | (1500 windows)
+  0.025 | KDEHDI          | 2.452 | 2.475 | (1500 windows)
+   0.05 | KDEHDI          | 4.979 | 4.887 | (1500 windows)
+   0.01 | KDE a-quantile  |  1.000 | 1.029 | (same windows)
+  0.025 | KDE a-quantile  |  2.500 | 2.482 | (same windows)
+   0.05 | KDE a-quantile  |  5.000 | 4.878 | (same windows)

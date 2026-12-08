@@ -1,0 +1,37 @@
+symbol,run,alpha,pinball_x1e4,rate_pct
+KO,stored seed,0.01,5.5133,1.211
+KO,stored seed,0.025,10.1808,2.968
+KO,stored seed,0.05,15.9614,5.789
+KO,seed+1,0.01,5.6541,1.406
+KO,seed+1,0.025,10.3903,3.412
+KO,seed+1,0.05,16.3247,6.122
+KO,seed+2,0.01,5.557,1.322
+KO,seed+2,0.025,10.2812,3.19
+KO,seed+2,0.05,16.184,5.881
+KO,historical,0.01,5.6694,1.248
+KO,historical,0.025,10.3418,2.7
+KO,historical,0.05,16.1747,5.225
+IBM,stored seed,0.01,7.0481,1.507
+IBM,stored seed,0.025,12.8161,3.375
+IBM,stored seed,0.05,19.892,6.695
+IBM,seed+1,0.01,7.0681,1.424
+IBM,seed+1,0.025,12.9165,3.597
+IBM,seed+1,0.05,20.1738,6.64
+IBM,seed+2,0.01,7.1213,1.396
+IBM,seed+2,0.025,12.9759,3.394
+IBM,seed+2,0.05,19.9442,6.242
+IBM,historical,0.01,7.3188,1.369
+IBM,historical,0.025,13.232,3.098
+IBM,historical,0.05,20.3639,5.558
+QQQ,stored seed,0.01,5.3665,1.023
+QQQ,stored seed,0.025,10.4889,2.834
+QQQ,stored seed,0.05,17.231,5.584
+QQQ,seed+1,0.01,5.1219,1.09
+QQQ,seed+1,0.025,9.8115,3.001
+QQQ,seed+1,0.05,16.0831,5.567
+QQQ,seed+2,0.01,5.3598,1.241
+QQQ,seed+2,0.025,10.3875,3.102
+QQQ,seed+2,0.05,16.8088,5.516
+QQQ,historical,0.01,5.7424,1.408
+QQQ,historical,0.025,11.1015,2.683
+QQQ,historical,0.05,17.7383,4.695

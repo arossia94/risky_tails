@@ -1,0 +1,38 @@
+A. own loader vs tailrisk.run.load_returns
+   identical for all 20 symbols; n returns: {'IBM': 11814, 'TXN': 11814, 'GE': 11814, 'BA': 11814, 'CAT': 11814, 'JNJ': 11814, 'MRK': 11814, 'KO': 11814, 'PG': 11814, 'MO': 11814, 'MCD': 11814, 'DIS': 11814, 'AXP': 11814, 'HAL': 11814, 'QQQ': 6964, 'SIE.DE': 7687, 'ALV.DE': 7661, 'DBK.DE': 7681, 'BAS.DE': 7661, 'SAP.DE': 7318}
+B. stored forecast index == returns.index[1000:] for all 140 files
+   ok
+C. recompute historical / gaussian VaR-ES from r[t-1000:t] (and from r[t-999:t+1] as a contrast)
+   max |stored - own| aligned: {'historical': np.float64(2.7755575615628914e-17), 'gaussian': 0.0}
+   min over symbols of max |stored - own| if the window included r_t: {'historical': np.float64(0.0009253956428076048), 'gaussian': np.float64(0.0015034531540538687)}
+C2. student_t: forecasts constant within 5-day blocks starting at the first forecast day
+   IBM: constant within sampled blocks: True; all changes at multiples of 5: True
+     block 0: stored VaR1% 0.0383056  own NM-MLE aligned 0.0383054 (nu 7.745)  with r_t 0.0382348
+     block 400: stored VaR1% 0.0336583  own NM-MLE aligned 0.0336583 (nu 5.430)  with r_t 0.0334631
+     block 1300: stored VaR1% 0.0464852  own NM-MLE aligned 0.0464857 (nu 2.994)  with r_t 0.0464867
+   DBK.DE: constant within sampled blocks: True; all changes at multiples of 5: True
+     block 0: stored VaR1% 0.0649370  own NM-MLE aligned 0.0649374 (nu 3.277)  with r_t 0.0649549
+     block 400: stored VaR1% 0.0359403  own NM-MLE aligned 0.0359405 (nu 5.541)  with r_t 0.0359464
+     block 1300: stored VaR1% 0.0584261  own NM-MLE aligned 0.0584269 (nu 3.280)  with r_t 0.0586772
+D. violations / pinball recomputed vs by_symbol.csv (lag 0), and what lags -1/+1 would give
+   rows mismatching by_symbol.csv: 0 of 420
+   pooled violations at lag 0 / -1 / +1 (alpha 1%):
+               lag0  lag_minus1  lag_plus1
+method                                    
+gaussian       3427        3434       3385
+hdi_empirical  2766        2767       2327
+hdi_kde        2262        2267       2036
+historical     2470        2481       2265
+qcnn           2810        2815       2293
+qcnn_w1000     3537        3568       3444
+student_t      2415        2425       2398
+E. spy model (train_window=2500, refit 250, lookback 128) on IBM
+   fit lengths of the first 10 refits: [1000, 1250, 1500, 1750, 2000, 2250, 2500, 2500, 2500, 2500] ... last: 2500
+   every fit array is r[max(0,t-2500):t]; every predict array is r[t-128:t]; refits at t=1000+250j
+F. qcnn / qcnn_w1000 re-run on KO prefix (1500 returns: refits with 1000 and 1250 days)
+   qcnn: 500 rows bit-identical to stored: True  (21s)
+   qcnn_w1000: 500 rows bit-identical to stored: True  (3s)
+   qcnn == qcnn_w1000 on the first block: True; differ on the second: True
+   perturbation: r[1100] += 0.2 (KO prefix of 1250 returns)
+   first forecast row that changes: 101 -> day index 1101 (perturbed return index 1100; must be 1101)
+done in 63s

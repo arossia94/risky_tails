@@ -1,0 +1,4 @@
+clone at d7cc63d, git status --porcelain before the run: ''
+manifest git_dirty: True commit: d7cc63d
+git status --porcelain after the run: '?? reports/backtest/\n?? reports/forecasts/\n'
+temporary clone: (under the system temp folder)

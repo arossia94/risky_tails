@@ -1,0 +1,2 @@
+days with nu at the bound: 1985; 1% violations with bound 45, with nu_min=1.05 33 (pooled student_t 1% violations: 2415 of 190368)
+mean FZ0 at 1% on those days: bound -1.9084, wide -1.9058; effect on pooled mean FZ0: +0.00003 (pooled student_t fz0 -2.5743)

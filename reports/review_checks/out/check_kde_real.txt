@@ -1,0 +1,25 @@
+IBM done
+TXN done
+GE done
+BA done
+CAT done
+JNJ done
+MRK done
+KO done
+PG done
+MO done
+MCD done
+DIS done
+AXP done
+HAL done
+QQQ done
+SIE.DE done
+ALV.DE done
+DBK.DE done
+BAS.DE done
+SAP.DE done
+
+Pooled violation rates (%) and Kupiec passes at 5% (of 20 symbols):
+  alpha 0.01: KDE quantile 1.199 (pass 14), hdi_kde 1.188 (pass 11), historical 1.297 (pass 4); mean VaR KDE-q 0.04968 vs hdi_kde 0.05105; share of days HDI bound below / above KDE quantile 0.571 / 0.429
+  alpha 0.025: KDE quantile 2.695 (pass 17), hdi_kde 2.730 (pass 15), historical 2.842 (pass 10); mean VaR KDE-q 0.03668 vs hdi_kde 0.03659; share of days HDI bound below / above KDE quantile 0.449 / 0.551
+  alpha 0.05: KDE quantile 5.024 (pass 19), hdi_kde 5.127 (pass 18), historical 5.278 (pass 15); mean VaR KDE-q 0.02813 vs hdi_kde 0.02790; share of days HDI bound below / above KDE quantile 0.450 / 0.550

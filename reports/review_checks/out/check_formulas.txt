@@ -1,0 +1,40 @@
+1. Gaussian VaR/ES vs numerical integration
+   a=0.01: VaR 0.0391479139 vs 0.0391479139; ES 0.0449086417 vs 0.0449086417
+   a=0.025: VaR 0.0329193877 vs 0.0329193877; ES 0.0393426475 vs 0.0393426475
+   a=0.05: VaR 0.0275625117 vs 0.0275625117; ES 0.0346661177 vs 0.0346661177
+2. Student-t VaR/ES vs numerical integration, and scale vs std
+   nu= 2.05 a=0.01: VaR rel err 0.0e+00; ES rel err 2.7e-11
+   nu= 2.05 a=0.05: VaR rel err 0.0e+00; ES rel err 8.1e-12
+   nu= 3.00 a=0.01: VaR rel err 0.0e+00; ES rel err 3.4e-14
+   nu= 3.00 a=0.05: VaR rel err 0.0e+00; ES rel err 9.2e-15
+   nu= 5.00 a=0.01: VaR rel err 0.0e+00; ES rel err 6.5e-16
+   nu= 5.00 a=0.05: VaR rel err 0.0e+00; ES rel err 7.4e-14
+   nu=30.00 a=0.01: VaR rel err 0.0e+00; ES rel err 2.0e-15
+   nu=30.00 a=0.05: VaR rel err 0.0e+00; ES rel err 1.5e-15
+   fit on t4 * 0.01: scale 0.00999 (true 0.01), nu 4.012; implied std 0.01410 vs sample std 0.01408
+3. historical quantile = type 7 (position (n-1) alpha)
+   a=0.01: position 9.990 -> between order stats 10 and 11 (1-based); matches np.quantile: True
+   a=0.025: position 24.975 -> between order stats 25 and 26 (1-based); matches np.quantile: True
+   a=0.05: position 49.950 -> between order stats 50 and 51 (1-based); matches np.quantile: True
+4. Empirical HDI: brute force shortest interval vs sample_hdi (plain, single alpha)
+   mismatches: 0 / 900; k = [980, 950, 900]
+5. KDE HDR: mass of region and density equality at the ends, against an exact ungridded KDE
+   a=0.01: pieces 2, exact mass 0.980001 (target 0.98), max |f(end)/c - 1| 1.6e-04, var == -lowest end: True, level 0.00709 == F(bound) 0.00709
+   a=0.025: pieces 1, exact mass 0.950001 (target 0.95), max |f(end)/c - 1| 5.6e-05, var == -lowest end: True, level 0.02287 == F(bound) 0.02287
+   a=0.05: pieces 1, exact mass 0.900003 (target 0.9), max |f(end)/c - 1| 1.2e-04, var == -lowest end: True, level 0.04980 == F(bound) 0.04980
+   brute-force bound a=0.01: -0.045527 vs model -0.045527
+   brute-force bound a=0.025: -0.029546 vs model -0.029549
+   brute-force bound a=0.05: -0.022012 vs model -0.022015
+6. Coverage tests on a stored row (IBM historical 1%) recomputed from scratch
+   kupiec 13.309126 vs table 13.309126; ind 13.576825 vs 13.576825; cc p 1.451e-06 vs 1.451e-06
+   wilson low 0.011662 vs 0.011662
+7. FZ0 vs Patton-Ziegel-Chen (2019) eq.: L = -1/(a e) 1{y<=v}(v-y) + v/e + log(-e) - 1
+   mean -2.5870073477 vs table -2.5870073477
+   argmin of sample FZ0 on t4 draws: v -0.02777 (true -0.02776), e -0.04007 (true -0.03994)
+8. DM on IBM historical vs gaussian 1% pinball, own Newey-West
+   own stat (hist - gauss) -2.441237; table (gauss - hist) 2.441237; lags 22
+9. Poisson-binomial pmf vs characteristic-function DFT, and p-value vs binomtest at constant p
+   max |DP - DFT| = 3.3e-16, sum 1.000000000000002
+   x=30, n=5000, p=1%: pb two-sided 0.003438 vs binomtest 0.003438
+   x=50, n=5000, p=1%: pb two-sided 1.000000 vs binomtest 1.000000
+   x=70, n=5000, p=1%: pb two-sided 0.006739 vs binomtest 0.006739

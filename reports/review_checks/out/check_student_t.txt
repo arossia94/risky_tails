@@ -1,0 +1,11 @@
+fits: 38080; success False: 0
+messages of unsuccessful fits: {}
+max |grad| among successful (standardized units): 0.06649885737970877
+
+nu at lower bound 2.05: 397 fits (1.04%), covering 1985 forecast days; by symbol: {'AXP': 145, 'GE': 125, 'DBK.DE': 57, 'BA': 42, 'QQQ': 19, 'IBM': 9}
+  date ranges: {'AXP': ('2008-10-01', '2021-06-11'), 'BA': ('2020-05-22', '2021-03-17'), 'DBK.DE': ('2009-01-16', '2010-02-23'), 'GE': ('2008-12-04', '2020-07-28'), 'IBM': ('2020-05-15', '2020-07-14'), 'QQQ': ('2020-04-02', '2020-11-11')}
+  with nu_min = 1.05: nu median 1.852 (min 1.459); loglik gain median 0.81 (max 9.17)
+  VaR1% ratio wide/bound: median 1.114, range 1.000-1.499
+  ES1% ratio wide/bound: median 1.236, range 1.000-2.420
+  ES5% ratio wide/bound: median 1.144
+  ES1%/VaR1% at the bound: median 1.975 vs all fits 1.382

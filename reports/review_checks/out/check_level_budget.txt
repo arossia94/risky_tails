@@ -1,0 +1,7 @@
+method        alpha  observed excess  z_obs | i.i.d.-built-in excess (normal..t3)  z_iid
+hdi_empirical  0.01       813         18.5 |    417 ..    371                        9.5 ..  8.4
+hdi_empirical 0.025       980         14.3 |    537 ..    476                        7.8 ..  6.9
+hdi_empirical  0.05       993         10.4 |    680 ..    569                        7.1 ..  5.9
+hdi_kde        0.01       461         10.9 |   -198 ..    156                       -4.7 ..  3.7
+hdi_kde       0.025       420          6.2 |   -419 ..     44                       -6.1 ..  0.6
+hdi_kde        0.05       137          1.4 |   -655 ..   -175                       -6.9 .. -1.8
