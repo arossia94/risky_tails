@@ -154,9 +154,13 @@ def poisson_binomial_two_sided_p(pmf: np.ndarray, x: int, rtol: float = 1e-7) ->
 def level_coverage_test(viol: np.ndarray, level: np.ndarray) -> dict:
     """Coverage of realised violations against per-day predicted probabilities ``level_t``.
 
-    H0: ``I_t`` independent Bernoulli(level_t). Returns the mean level, expected count
+    H0: ``P(I_t = 1 | F_{t-1}) = level_t``. Returns the mean level, expected count
     ``sum level_t``, variance ``sum level_t (1 - level_t)``, the z statistic
-    ``(V - sum p) / sqrt(var)`` and the exact two-sided Poisson-binomial p-value.
+    ``(V - sum p) / sqrt(var)`` and the two-sided Poisson-binomial p-value conditional on the
+    realised levels. That p-value is exact if the levels are fixed numbers; with levels computed from
+    the past (as here) it is an approximation, with simulated size 5.0-7.3% at a nominal 5%
+    (``reports/review.md``, finding M5). The z statistic is asymptotically N(0, 1) by the martingale
+    central limit theorem.
     """
     p = np.clip(np.asarray(level, dtype=float), 0.0, 1.0)
     v = np.asarray(viol, dtype=int)
@@ -315,7 +319,7 @@ def pooled_table(table: pd.DataFrame,
     test over-rejects); read it as descriptive.
 
     Level columns: mean level weighted by n, expected counts and variances summed, z from those sums.
-    The exact p-value needs the daily levels, so pass ``forecasts``: the per-symbol Poisson-binomial
+    The p-value needs the daily levels, so pass ``forecasts``: the per-symbol Poisson-binomial
     pmfs are convolved (independence across symbols again assumed). Without ``forecasts`` it is NaN.
     """
     rows = []

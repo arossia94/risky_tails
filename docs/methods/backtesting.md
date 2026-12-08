@@ -188,15 +188,21 @@ gets the same treatment, and HDI rows get one extra diagnostic.
 **Implied-level test (rows whose frame has a `level` measure).** On day t the HDI model says "the probability
 that tomorrow's return falls below my bound is `p_t`" (`level_t`, the model's own predictive mass below the
 bound). The question is whether the realised violations are consistent with those probabilities.
-- Null: `I_t` independent Bernoulli(`p_t`), with `p_t` different each day. The count `V = sum I_t` is then
-  Poisson-binomial, with mean `sum p_t` and variance `sum p_t (1 - p_t)`.
+- Null: `P(I_t = 1 | F_{t-1}) = p_t`, with `p_t` different each day. If the `p_t` were fixed numbers, the
+  count `V = sum I_t` would be Poisson-binomial, with mean `sum p_t` and variance `sum p_t (1 - p_t)`. Here
+  `p_t` is computed from the past, so that law is an approximation, conditional on the realised levels (see
+  "Varying levels" in the Setup section).
 - `level_z = (V - sum p_t) / sqrt(sum p_t (1 - p_t))` is a standardised excess (positive: more violations than
-  the model implied). Approximately N(0, 1) for large n. Only a descriptive size; the p-value is the exact one.
-- `level_p` is the exact two-sided p-value: the total probability of all counts k whose probability
+  the model implied). Asymptotically N(0, 1) by the martingale central limit theorem.
+- `level_p` is the two-sided Poisson-binomial p-value: the total probability of all counts k whose probability
   `f(k)` is not larger than `f(V)`, i.e. `p = sum_{k: f(k) <= f(V)} f(k)` (as in `scipy.stats.binomtest`). For
   a discrete, possibly skewed law, "two-sided" has no canonical definition (doubling the smaller tail is the
   main alternative; it can exceed 1); this one is "how surprising is V, in probability terms", is never below
   `f(V)`, and reduces to the usual exact binomial test when all `p_t` are equal.
+- **How good the approximation is.** The review (`reports/review.md`, finding M5) simulated the null exactly,
+  with each day's return drawn from the model's own predictive distribution, so the levels feed back on past
+  violations. A 5% test then rejected 5.0-5.3% of the time for EmpiricalHDI and 5.7-7.3% for KDEHDI (Monte
+  Carlo error about 1 point). Close to nominal, slightly liberal for the KDE.
 - Computation: the exact DP recursion `f_t[k] = (1 - p_t) f_{t-1}[k] + p_t f_{t-1}[k-1]`, truncated at
   `mean + 12 sd` (or V if larger). It adds non-negative numbers only, so it is stable, and underflowing entries
   are below 1e-300. About 0.1 s for 10,000 days. (The DFT of the characteristic function is equally exact
@@ -212,10 +218,12 @@ bound). The question is whether the realised violations are consistent with thos
   different-level bound: the actual rate (`rate`, with its CI) is the quantity to report. If `level_p` is
   small, the predictive distribution is wrong in the lower tail, whatever alpha says. If `level_z < 0`, the
   model over-predicted its own violations (too cautious), and `> 0` means it was too aggressive.
-- Power and caveats: the test uses days as independent, and the realised path is not (volatility clusters),
-  so it can over-reject like Kupiec; the Christoffersen columns remain the check on clustering. The levels are
+- Power and caveats: volatility clustering alone does not break the null (see Setup), but a model whose
+  levels have the wrong timing produces clustered violations and a more dispersed count, so the test can
+  reject for timing rather than level, like Kupiec; the Christoffersen columns remain the check on
+  clustering. The levels are
   estimated from a window, so they carry estimation error that the test ignores. The pooled row convolves the
-  per-symbol exact distributions and assumes independence across symbols, so treat its p-value as descriptive.
+  per-symbol distributions and assumes independence across symbols, so treat its p-value as descriptive.
 - Methods without `level` have these five columns empty (NaN).
 
 ## Output files (`reports/backtest/`)
@@ -246,11 +254,11 @@ per method and alpha), `dm_pairwise.csv`, `manifest.json`. Forecasts: `reports/f
 | `level_expected_viol` | expected violation count `sum_t level_t` |
 | `level_var` | `sum_t level_t (1 - level_t)`, the variance of the count under the level null |
 | `level_z` | `(violations - level_expected_viol) / sqrt(level_var)` |
-| `level_p` | exact two-sided Poisson-binomial p-value (probability of all counts no more likely than the observed) |
+| `level_p` | two-sided Poisson-binomial p-value, conditional on the realised levels (probability of all counts no more likely than the observed) |
 
 Pooled rows sum `n`, `violations` and the transition counts across symbols and weight mean losses by `n`.
 Pooled level columns: `level_mean` weighted by `n`, expected counts and variances summed, `level_p` from
-the convolution of the per-symbol exact distributions. The pooled tests treat symbols as independent; cross-sectional correlation (common crashes) makes them
+the convolution of the per-symbol distributions. The pooled tests treat symbols as independent; cross-sectional correlation (common crashes) makes them
 reject too often, so treat pooled p-values as descriptive.
 
 ### `dm_pairwise.csv`
