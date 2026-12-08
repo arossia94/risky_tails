@@ -45,13 +45,19 @@ def load_returns(symbols: list[str], start=None, end=None) -> dict[str, pd.Serie
     return {s: data.log_returns(data.load_prices([s])[s]).loc[start:end] for s in symbols}
 
 
-def instantiate(names: list[str]) -> dict[str, RiskModel]:
-    """Instantiate registered methods; skip (with a warning) any that fail to import or construct."""
+def instantiate(names: list[str], strict: bool = False) -> dict[str, RiskModel]:
+    """Instantiate registered methods.
+
+    With ``strict`` (methods the user named explicitly), any failure to import or construct raises.
+    Otherwise (the default list, ``methods.available()``) a failing method is skipped with a warning.
+    """
     models: dict[str, RiskModel] = {}
     for name in names:
         try:
             models[name] = methods.get(name)()
         except Exception as exc:  # ImportError, AttributeError, KeyError, or a failing constructor
+            if strict:
+                raise RuntimeError(f"cannot instantiate method {name!r}: {type(exc).__name__}: {exc}") from exc
             warnings.warn(f"skipping method {name!r}: {type(exc).__name__}: {exc}", stacklevel=2)
     return models
 
@@ -135,7 +141,7 @@ def main(argv: list[str] | None = None, models: Mapping[str, RiskModel] | None =
     args = p.parse_args(argv)
     if models is None:
         names = args.methods if args.methods is not None else methods.available()
-        models = instantiate(names)
+        models = instantiate(names, strict=args.methods is not None)
     if not models:
         raise SystemExit("no methods to run")
     return run(models, args.symbols, args.reports_dir, window=args.window, start=args.start, end=args.end,

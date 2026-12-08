@@ -112,6 +112,11 @@ def test_n_jobs_gives_the_same_outputs(tmp_path):
     assert parallel["manifest"]["timings_seconds"] == {} and parallel["manifest"]["total_seconds"] > 0
 
 
+def test_explicitly_named_methods_fail_loudly():
+    with pytest.raises(RuntimeError, match="definitely_not_registered"):
+        run.instantiate(["definitely_not_registered"], strict=True)
+
+
 @needs_data
 def test_manifest_git_state_is_read_before_outputs_are_written(tmp_path, monkeypatch):
     calls = []
