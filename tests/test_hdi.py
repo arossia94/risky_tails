@@ -1,4 +1,5 @@
-"""Tests for tailrisk.methods.hdi: contract checks, known answers, the KDE numerics.
+"""Tests for tailrisk.methods.hdi: contract checks, known answers, the KDE numerics, and the
+KDE-quantile control.
 
 The HDI-VaR at level alpha is minus the lower end of the HDR with mass 1 - 2 alpha.
 """
@@ -13,8 +14,8 @@ from scipy import optimize, stats
 from scipy.special import ndtr
 
 from tailrisk.engine import EngineConfig, check_fast_path, forecast, validate_output
-from tailrisk.methods.hdi import (EmpiricalHDI, KDEHDI, bandwidth, hdi_count, kde_grid, kde_hdr,
-                                  sample_hdi)
+from tailrisk.methods.hdi import (KDEHDI, EmpiricalHDI, KDEQuantile, bandwidth, hdi_count, kde_grid,
+                                  kde_hdr, kde_quantile, sample_hdi)
 
 ALPHAS = (0.01, 0.025, 0.05)
 CFG = EngineConfig(window=300, alphas=ALPHAS, seed=3)
@@ -434,3 +435,143 @@ def test_constructor_validation():
         KDEHDI(grid_size=8)
     with pytest.raises(ValueError):
         KDEHDI(pad=1)
+
+
+# ---------------------------------------------------------------- KDEQuantile (the control)
+
+
+def _mixture_cdf(x, h, q):
+    """Exact CDF of the Gaussian KDE of each row of ``x`` at ``q`` (rows,)."""
+    return ndtr((q[:, None] - x) / h[:, None]).mean(axis=1)
+
+
+def test_kde_quantile_contract(returns):
+    model = KDEQuantile()
+    assert model.name == "kde_quantile" and model.measures == ("var", "es") and model.refit_every == 1
+    out = forecast(model, returns, CFG)
+    validate_output(out, returns, CFG.window, model.measures, ALPHAS)
+
+
+def test_kde_quantile_determinism(returns):
+    cfg = dataclasses.replace(CFG, use_fast_path=False)
+    pd.testing.assert_frame_equal(forecast(KDEQuantile(), returns, cfg, "X"),
+                                  forecast(KDEQuantile(), returns, cfg, "X"))
+
+
+def test_kde_quantile_fast_path_matches_loop(returns):
+    check_fast_path(KDEQuantile(), returns, CFG)  # bit-identical
+
+
+def test_kde_quantile_batch_size_does_not_change_results(returns):
+    w = np.lib.stride_tricks.sliding_window_view(returns.to_numpy()[:-1], 300)
+    a = KDEQuantile(batch=7).forecast_windows(w, ALPHAS)
+    b = KDEQuantile(batch=1000).forecast_windows(w, ALPHAS)
+    for k in a:
+        np.testing.assert_array_equal(a[k], b[k])
+
+
+def test_kde_quantile_contract_real_symbol(real_returns):
+    from tailrisk import config
+
+    cfg = EngineConfig(window=config.WINDOW, alphas=config.ALPHAS, seed=config.SEED)
+    out = forecast(KDEQuantile(), real_returns, cfg, symbol="TXN")
+    validate_output(out, real_returns, config.WINDOW, KDEQuantile.measures, config.ALPHAS)
+
+
+@pytest.mark.parametrize("alpha", ALPHAS + (0.2, 0.4999))
+def test_kde_quantile_one_point_is_a_normal(alpha):
+    """One point: the KDE is N(x, h^2), so the quantile is x + h Phi^-1(alpha) and the ES is
+    -(x - h phi(z) / alpha) with z = Phi^-1(alpha)."""
+    x, h = 0.3, 0.7
+    out = _one(KDEQuantile(bandwidth=h), [x], [alpha])
+    z = stats.norm.ppf(alpha)
+    assert -out[("var", alpha)] == pytest.approx(x + h * z, abs=1e-10)
+    assert out[("es", alpha)] == pytest.approx(-(x - h * stats.norm.pdf(z) / alpha), abs=1e-9)
+
+
+@pytest.mark.parametrize("bw", ["silverman", "scott", 0.004])
+@pytest.mark.parametrize("alpha", ALPHAS)
+def test_kde_quantile_two_points_brute_force(bw, alpha):
+    """Two points: an equal mixture of two normals. Compare with a bracketing root (brentq at
+    machine precision) of its CDF."""
+    x = np.array([-0.02, 0.01])
+    h = bandwidth(x[None], bw)[0]
+
+    def cdf(q):
+        return 0.5 * (stats.norm.cdf((q - x[0]) / h) + stats.norm.cdf((q - x[1]) / h)) - alpha
+
+    ref = optimize.brentq(cdf, -1.0, 1.0, xtol=1e-17, rtol=1e-15)
+    dens = 0.5 * (stats.norm.pdf((ref - x[0]) / h) + stats.norm.pdf((ref - x[1]) / h)) / h
+    # The solver stops at |F(q) - alpha| <= 1e-12, which is |q - ref| <= 1e-12 / f(ref).
+    q = -_one(KDEQuantile(bandwidth=bw), x, [alpha])[("var", alpha)]
+    assert q == pytest.approx(ref, abs=1e-12 / dens + 1e-16)
+
+
+def test_kde_quantile_cdf_equals_alpha():
+    """The exact mixture CDF at the reported quantile is alpha to 1e-10, on fat-tailed windows,
+    windows with a detached left cluster, and windows with many repeated zeros."""
+    rng = np.random.default_rng(31)
+    t3 = rng.standard_t(3, size=(200, 1000)) * 0.015
+    bumpy = np.concatenate([rng.standard_t(3, size=(50, 970)) * 0.01,
+                            rng.normal(-0.08, 0.002, size=(50, 30))], axis=1)
+    zeros = np.where(rng.random((50, 1000)) < 0.3, 0.0, rng.standard_t(4, size=(50, 1000)) * 0.01)
+    alphas = ALPHAS + (0.001, 0.2)
+    for w in (t3, bumpy, zeros):
+        h = bandwidth(w)
+        out = KDEQuantile().forecast_windows(w, alphas)
+        for a in alphas:
+            assert np.abs(_mixture_cdf(w, h, -out[("var", a)]) - a).max() < 1e-10
+
+
+def test_kde_quantile_monotone_in_alpha():
+    rng = np.random.default_rng(32)
+    w = np.concatenate([rng.standard_t(3, size=(30, 1000)),
+                        np.stack([np.r_[rng.standard_t(3, 970), rng.normal(-6, 0.2, 30)] for _ in range(10)])])
+    alphas = tuple(np.linspace(0.002, 0.3, 60))
+    out = KDEQuantile().forecast_windows(w, alphas)
+    for m in ("var", "es"):
+        v = np.stack([out[(m, a)] for a in alphas])
+        assert (np.diff(v, axis=0) < 0).all()
+    assert all((out[("es", a)] > out[("var", a)]).all() for a in alphas)
+
+
+def test_kde_quantile_es_matches_numerical_integral(t_window):
+    x = t_window
+    alpha = 0.025
+    out = _one(KDEQuantile(), x, [alpha])
+    low, es = -out[("var", alpha)], out[("es", alpha)]
+    kde = stats.gaussian_kde(x, bw_method=bandwidth(x[None])[0] / x.std(ddof=1))
+    t = np.linspace(x.min() - 0.05, low, 40001)
+    w = kde(t)
+    assert es == pytest.approx(-np.trapezoid(t * w, t) / np.trapezoid(w, t), rel=1e-5)
+
+
+def test_kde_quantile_equals_hdi_kde_on_symmetric_data():
+    """A window and its mirror image give an exactly symmetric KDE. For a symmetric unimodal
+    density the HDR of mass 1 - 2 alpha is [q_alpha, q_{1-alpha}], so hdi_kde and the control
+    agree up to hdi_kde's grid error (a few 1e-6 bandwidths at 2048 points)."""
+    z = np.random.default_rng(33).normal(size=(20, 500)) * 0.01
+    w = np.concatenate([z, -z], axis=1)
+    h = bandwidth(w)
+    hdi = KDEHDI().forecast_windows(w, ALPHAS)
+    ctl = KDEQuantile().forecast_windows(w, ALPHAS)
+    for a in ALPHAS:
+        np.testing.assert_allclose(hdi[("var", a)], ctl[("var", a)], rtol=0, atol=1e-4 * h.min())
+        np.testing.assert_allclose(hdi[("level", a)], a, rtol=0, atol=1e-5)
+
+
+def test_kde_quantile_differs_from_hdi_kde_when_skewed():
+    """On a left-skewed law the HDR lower end sits above the alpha-quantile (section 3 of the
+    explainer), so the control reports the larger VaR."""
+    x = stats.skewnorm(-5).rvs(size=(1, 20000), random_state=np.random.default_rng(34))
+    hdi = _one(KDEHDI(), x[0], [0.05])
+    ctl = _one(KDEQuantile(), x[0], [0.05])
+    assert ctl[("var", 0.05)] > hdi[("var", 0.05)] + 0.1
+
+
+def test_kde_quantile_constructor_and_alpha_validation():
+    with pytest.raises(ValueError):
+        KDEQuantile(bandwidth="isj")
+    with pytest.raises(ValueError):
+        KDEQuantile().forecast_windows(np.random.default_rng(0).normal(size=(1, 100)), [0.5])
+    assert kde_quantile(np.zeros((1, 1)), np.ones(1), 0.5)[0] == pytest.approx(0.0, abs=1e-12)

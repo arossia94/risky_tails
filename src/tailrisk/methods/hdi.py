@@ -15,13 +15,22 @@ Two estimators:
   ``{x : f(x) >= c}`` can be a union of intervals, and the bound is the lowest endpoint. This
   is the variant that can react to a secondary lower-tail mode.
 
-Measures, per alpha:
+And one control (author's decision of 2026-12-08, after review finding H1):
+
+- :class:`KDEQuantile` (``kde_quantile``): the plain alpha-quantile of the same Gaussian KDE,
+  exact from the mixture CDF. Same smoothing as :class:`KDEHDI`, no HDR, so comparing the two
+  isolates what the highest-density construction adds. Measures ``"var"`` and ``"es"`` only.
+
+Measures of the two HDI estimators, per alpha:
 
 - ``"var"``: ``-lower_bound``.
 - ``"es"``: ``-E[r | r <= lower_bound]`` under the same distribution, the expected loss on a day
   that breaches the bound.
 - ``"level"``: the model's own mass below the bound, ``P(r < lower_bound)``, in ``[0, 2 alpha]``.
   EmpiricalHDI: share of window points strictly below the bound. KDEHDI: exact KDE CDF.
+
+``KDEQuantile`` shares :func:`bandwidth` and the exact-mixture tail (:func:`_kde_tail`) with
+``KDEHDI``; it uses no grid.
 
 Credit: the HDR machinery adapts the author's HDI code in ``LucaMantani/new_smefit``, PR #137
 "HDI credible intervals" (https://github.com/LucaMantani/new_smefit/pull/137, merge commit
@@ -42,7 +51,7 @@ from typing import Any, Sequence
 
 import numpy as np
 from scipy import fft
-from scipy.special import ndtr
+from scipy.special import ndtr, ndtri
 
 from tailrisk.engine.base import Key, RiskModel
 
@@ -405,3 +414,113 @@ class KDEHDI(RiskModel):
 def kde_hdr(window: np.ndarray, alpha: float, **kwargs) -> tuple[list[tuple[float, float]], float]:
     """Convenience: ``KDEHDI(**kwargs).region(window, alpha)``."""
     return KDEHDI(**kwargs).region(window, alpha)
+
+
+# ----------------------------------------------------------------------------------------
+# Control: the alpha-quantile of the same KDE
+# ----------------------------------------------------------------------------------------
+
+QUANTILE_TOL = 1e-12  # absolute tolerance on the mixture CDF at the quantile
+_MAX_STEPS = 200  # each step at least halves the bracket after a failed Newton step
+
+
+def kde_quantile(x: np.ndarray, h: np.ndarray, alpha: float, tol: float = QUANTILE_TOL) -> np.ndarray:
+    """The alpha-quantile of the Gaussian KDE of each row of ``x``, from the exact mixture CDF.
+
+    Solves ``F(q) = mean_i Phi((q - x_i) / h) = alpha`` per row by safeguarded Newton
+    (``rtsafe`` in Numerical Recipes): a bracket ``[lo, hi]`` with ``F(lo) <= alpha <= F(hi)``
+    shrinks at every step, and a Newton step is replaced by bisection when it would leave the
+    bracket or would not at least halve the step before last. A row stops once
+    ``|F(q) - alpha| <= tol``, or when its bracket can no longer shrink in floating point.
+
+    Starting bracket: every term of ``F`` is at most ``Phi((q - min x) / h)`` and at least
+    ``Phi((q - max x) / h)``, so ``lo = min x + h Phi^-1(alpha)`` and
+    ``hi = max x - h Phi^-1(alpha)`` (``alpha < 1/2``) bracket the root. Start: the sample
+    alpha-quantile, clipped to the bracket.
+
+    A row's iterates depend only on that row (finished rows are frozen and only unfinished rows
+    are evaluated), so a row gives the same bits alone or in a batch.
+    """
+    x = np.atleast_2d(x)
+    rows = x.shape[0]
+    zq = float(ndtri(alpha))
+    lo = x.min(axis=1) + h * zq
+    hi = x.max(axis=1) - h * zq
+    q = np.clip(np.quantile(x, alpha, axis=1), lo, hi)
+    step_old = hi - lo  # the step before last, for the halving test
+    step = step_old.copy()
+    todo = np.arange(rows)
+    for _ in range(_MAX_STEPS):
+        xa, ha, qa = x[todo], h[todo], q[todo]
+        z = (qa[:, None] - xa) / ha[:, None]
+        g = ndtr(z).mean(axis=1) - alpha
+        dens = (np.exp(-0.5 * z * z) / _SQRT_2PI).mean(axis=1) / ha
+        la = np.where(g < 0, qa, lo[todo])
+        hb = np.where(g < 0, hi[todo], qa)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            newton = qa - g / dens
+        sa, so = step[todo], step_old[todo]
+        use_newton = (np.isfinite(newton) & (newton > la) & (newton < hb)
+                      & (np.abs(2.0 * g) < np.abs(so * dens)))
+        new_q = np.where(use_newton, newton, 0.5 * (la + hb))
+        done = (np.abs(g) <= tol) | ~((new_q > la) & (new_q < hb))  # converged, or no room left
+        upd = todo[~done]
+        q[upd] = new_q[~done]
+        lo[upd], hi[upd] = la[~done], hb[~done]
+        step_old[upd] = sa[~done]
+        step[upd] = np.abs(new_q - qa)[~done]
+        todo = upd
+        if todo.size == 0:
+            break
+    return q
+
+
+class KDEQuantile(RiskModel):
+    """Control for :class:`KDEHDI`: the alpha-quantile of the same Gaussian KDE.
+
+    Same density as ``hdi_kde`` (same bandwidth rule and default, same window); the only
+    difference is the last step, the alpha-quantile instead of the lower end of the HDR of mass
+    ``1 - 2 alpha``. Comparing the two isolates what the highest-density construction adds
+    beyond the smoothing (``reports/review.md``, finding H1).
+
+    VaR is ``-q`` with ``q`` the exact quantile of the Gaussian mixture (:func:`kde_quantile`,
+    to ``|F(q) - alpha| <= 1e-12``; no grid). ES is ``-E[r | r <= q]`` under the same mixture,
+    computed as in :class:`KDEHDI`. No ``level`` measure: it is alpha by construction.
+
+    Parameters
+    ----------
+    bandwidth : "silverman" (default), "scott", or a float
+        See :func:`bandwidth`.
+    batch : int
+        Windows per block in the vectorized path. Results do not depend on it.
+    """
+
+    name = "kde_quantile"
+    measures = ("var", "es")
+    refit_every = 1
+
+    def __init__(self, bandwidth: str | float = "silverman", batch: int = 256):
+        if isinstance(bandwidth, str) and bandwidth not in BANDWIDTH_RULES:
+            raise ValueError(f"unknown bandwidth rule {bandwidth!r}")
+        self.bandwidth, self.batch = bandwidth, int(batch)
+
+    def _bounds(self, windows: np.ndarray, alphas: Sequence[float]) -> dict[Key, np.ndarray]:
+        _check_alphas(alphas)
+        x = np.atleast_2d(np.asarray(windows, dtype=np.float64))
+        h = bandwidth(x, self.bandwidth)
+        out: dict[Key, np.ndarray] = {}
+        for a in alphas:
+            q = kde_quantile(x, h, a)
+            out[("var", a)] = -q
+            out[("es", a)] = _kde_tail(x, h, q)[0]
+        return out
+
+    def fit(self, train: np.ndarray, rng: np.random.Generator) -> Any:
+        return np.asarray(train, dtype=np.float64)[None, :]
+
+    def predict(self, params: Any, recent: np.ndarray, alphas: Sequence[float]) -> dict[Key, float]:
+        return {k: float(v[0]) for k, v in self._bounds(params, alphas).items()}
+
+    def forecast_windows(self, windows: np.ndarray, alphas: Sequence[float]) -> dict[Key, np.ndarray]:
+        parts = [self._bounds(windows[s:s + self.batch], alphas) for s in range(0, len(windows), self.batch)]
+        return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}

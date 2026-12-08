@@ -116,6 +116,10 @@ class RiskModel(ABC):
 - **Point count of the empirical HDI** (author's decision, 2026-11-22): `k = ceil(m n)`, not arviz's
   `floor(m n) + 1`. It excludes exactly `2 alpha n` points, so the implied level is centred on alpha in the
   symmetric case; arviz's count would bias it down by `1 / (2n)`.
+- **Control: `kde_quantile`** (author's decision, 2026-12-08, after review finding H1). The plain
+  alpha-quantile of the same Gaussian KDE as `hdi_kde` (same bandwidth rule, same window), with its KDE ES and
+  no `level`. It differs from `hdi_kde` only in the last step, so comparing the two isolates what the
+  highest-density construction adds beyond the smoothing. It is not an HDI method (`is_hdi` is false).
 
 ## Outputs
 - Forecasts: `reports/forecasts/<symbol>/<method>.parquet`

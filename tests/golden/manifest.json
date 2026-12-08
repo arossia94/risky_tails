@@ -20,6 +20,10 @@
     },
     "qcnn_w1000": {
       "n_returns": 2751
+    },
+    "kde_quantile": {
+      "n_returns": null,
+      "added": "2026-12-08, written by the commit that adds the method (the other goldens are from git_commit)"
     }
   },
   "created_utc": "2026-12-05T15:19:33+00:00",

@@ -28,7 +28,8 @@ alpha = 1%, 2.5% and 5%.
 3. **HDI-VaR**: the alpha-level VaR is the lower end of the `1 - 2 alpha` highest-density region of the
    predictive return distribution (empirical shortest interval and KDE region). It equals the usual VaR
    for a symmetric unimodal density, and departs from it under asymmetry or multimodality. This is a new
-   method proposed in this repo.
+   method proposed in this repo. Its control, `kde_quantile`, is the plain alpha-quantile of the same KDE:
+   comparing the two separates the effect of the highest-density construction from that of the smoothing.
 4. **Quantile CNN**: Petneházi, [arXiv:1908.07978](https://arxiv.org/abs/1908.07978), trained on one
    symbol at a time. `qcnn` trains on up to 2500 days; `qcnn_w1000` on the same 1000 days as the others.
 
