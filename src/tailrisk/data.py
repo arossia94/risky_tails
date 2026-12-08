@@ -7,6 +7,7 @@ download is pinned to a fixed commit (``REVISION``) to keep results reproducible
 
 Usage::
 
+    python -m tailrisk.data download --universe           # the project's 20 symbols (config.UNIVERSE)
     python -m tailrisk.data download --index SPX          # constituents of an index list
     python -m tailrisk.data download --symbols AAPL QQQ   # explicit symbols
     python -m tailrisk.data inspect                       # coverage table of local files
@@ -157,6 +158,7 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
     dl = sub.add_parser("download", help="download daily files")
     group = dl.add_mutually_exclusive_group(required=True)
+    group.add_argument("--universe", action="store_true", help="the project's symbols (config.UNIVERSE)")
     group.add_argument("--index", choices=INDEX_LISTS, nargs="+")
     group.add_argument("--symbols", nargs="+")
     ins = sub.add_parser("inspect", help="write a coverage table of local files")
@@ -164,7 +166,11 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.cmd == "download":
-        symbols = args.symbols or [s for idx in args.index for s in index_symbols(idx)]
+        if args.universe:
+            from .config import UNIVERSE
+            symbols = list(UNIVERSE)
+        else:
+            symbols = args.symbols or [s for idx in args.index for s in index_symbols(idx)]
         missing = download(symbols)
         print(f"downloaded {len(symbols) - len(missing)} symbols to {RAW_DIR}")
         if missing:

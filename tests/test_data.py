@@ -36,3 +36,11 @@ def test_dax_holidays_are_dropped_by_default():
     clean = data.load_ohlcv("DBK.DE")
     assert data.stale_rows(raw).sum() > 50 and not data.stale_rows(clean).any()
     assert not any((d.month, d.day) in {(12, 25), (12, 26)} for d in clean.index)
+
+
+def test_download_universe_option(monkeypatch):
+    from tailrisk import config
+    seen = []
+    monkeypatch.setattr(data, "download", lambda symbols: seen.extend(symbols) or [])
+    data.main(["download", "--universe"])
+    assert seen == list(config.UNIVERSE)
