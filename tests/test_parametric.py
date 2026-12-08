@@ -25,7 +25,7 @@ def test_contract_and_determinism(model, cfg, returns):
 
 
 def test_gaussian_fast_path(returns):
-    check_fast_path(Gaussian(), returns, CFG, rtol=1e-12)
+    check_fast_path(Gaussian(), returns, CFG, rtol=0.0)  # bit-identical, as the spec requires
 
 
 def test_gaussian_known_answer():
