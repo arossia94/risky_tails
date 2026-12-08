@@ -1,7 +1,8 @@
 # Risky Tails
 
-A comparison of one-day-ahead lower-tail risk forecasts on daily equity returns, using classical
-statistical and machine-learning methods.
+In this repo, I compare one-day-ahead lower-tail risk forecasting methods on daily equity returns.
+I include **classical statistical and machine-learning methods.**
+The repository has been built with Agentic AI coding (Claude Code) under my close supervision.
 
 **Status: work in progress.** The methods, the backtest and a performance pass are done, and an independent
 statistical review of the results is under way. The written report (`.md`, `.tex`, `.pdf`) and a dashboard
@@ -11,12 +12,9 @@ preliminary.
 ## Data
 [TroveLedger](https://huggingface.co/datasets/Traders-Lab/TroveLedger) (Hugging Face, CC BY-NC-SA 4.0;
 Yahoo Finance via yfinance), daily split- and dividend-adjusted closes, pinned to a fixed dataset
-revision (`tailrisk.data.REVISION`). Raw data is downloaded into `data/` and is not committed.
-
-```
-python -m tailrisk.data download --symbols KO PG ...
-python -m tailrisk.data inspect
-```
+revision (`tailrisk.data.REVISION`), so every download gets the same files. The prices are not committed:
+the download script is (see [Reproducing the results](#reproducing-the-results)). Rows the source
+forward-filled on exchange holidays (zero volume, unchanged close) are dropped when the data is loaded.
 
 Universe and period (`src/tailrisk/config.py`): 14 US large caps from 1980, QQQ from 1999, and 5 DAX
 names from 1996-98, through 2026-11-13. Daily log returns, rolling window of 1000 days, levels
@@ -44,14 +42,6 @@ The HDI-VaR is scored at its nominal alpha like any VaR, and its own implied lev
 with a coverage test against that level. What each test checks, and how to read the tables, is in
 [docs/methods/backtesting.md](docs/methods/backtesting.md).
 
-```
-python -m tailrisk.run --n-jobs 6   # forecasts in reports/forecasts/, tables in reports/backtest/
-```
-
-The full run (20 symbols, 7 methods) takes a few hours on a laptop, most of it training the CNNs; `--n-jobs`
-runs symbols in parallel with identical results. All randomness is seeded, so a rerun on CPU gives the same
-forecasts bit for bit.
-
 ## Repository layout
 | Path | Contents |
 |---|---|
@@ -62,14 +52,50 @@ forecasts bit for bit.
 | `tests/` | unit tests, and golden forecasts that pin the outputs for performance work |
 | `benchmarks/` | timing and golden-output scripts |
 
-## Install
-Python 3.12 with [uv](https://docs.astral.sh/uv/):
+## Reproducing the results
+Commands are for Windows; on Linux or macOS use `.venv/bin/python` instead of `.venv\Scripts\python`.
 
-```
-uv venv --python 3.12
-uv pip install --python .venv -e ".[dev]"     # add the dl extra (torch) for the CNN
-.venv\Scripts\python -m pytest
-```
+1. **Install** Python 3.12 and the package with [uv](https://docs.astral.sh/uv/). The `dl` extra (PyTorch)
+   is needed only for the CNN:
+
+   ```
+   uv venv --python 3.12
+   uv pip install --python .venv -e ".[dev,dl]"
+   ```
+
+2. **Download the data** for the project's 20 symbols (`config.UNIVERSE`), a few MB from Hugging Face, no
+   account needed. The files go to `data/raw/`, together with the dataset's license:
+
+   ```
+   .venv\Scripts\python -m tailrisk.data download --universe
+   ```
+
+   `--symbols KO PG ...` downloads chosen symbols instead, and `--index SPX` (or `DAX`, `FTSE`, ...) the
+   constituents of an index list.
+
+3. **Check the data** (optional). This writes a coverage table to `reports/data_coverage.csv`: history
+   length, gaps, zero returns and the number of forward-filled rows dropped per symbol.
+
+   ```
+   .venv\Scripts\python -m tailrisk.data inspect
+   ```
+
+4. **Run the tests.** Tests that need data are skipped until it is downloaded.
+
+   ```
+   .venv\Scripts\python -m pytest
+   ```
+
+5. **Run the backtest.** Forecasts go to `reports/forecasts/` (not committed) and the tables to
+   `reports/backtest/`:
+
+   ```
+   .venv\Scripts\python -m tailrisk.run --n-jobs 6
+   ```
+
+   The full run (20 symbols, 8 methods) takes a few hours on a laptop, most of it training the CNNs.
+   `--n-jobs` runs symbols in parallel with identical results, and `--methods` / `--symbols` restrict the
+   run. All randomness is seeded, so a rerun on CPU gives the same forecasts bit for bit.
 
 ## License and attribution
 The code is under the MIT License ([LICENSE](LICENSE)). The data comes from TroveLedger under
