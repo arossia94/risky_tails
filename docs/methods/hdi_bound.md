@@ -1,6 +1,7 @@
 # The HDI bound (HDI-VaR)
 
-Code: `src/tailrisk/methods/hdi.py` (`EmpiricalHDI`, `KDEHDI`). Tests: `tests/test_hdi.py`.
+Code: `src/tailrisk/methods/hdi.py` (`EmpiricalHDI`, `KDEHDI`, and the control `KDEQuantile`, section 10).
+Tests: `tests/test_hdi.py`.
 Figure: `docs/methods/img/hdi_cases.png`, made by `docs/methods/img/hdi_figures.py`.
 
 ## 1. What is reported
@@ -134,7 +135,8 @@ other VaR (Kupiec, Christoffersen, pinball, FZ0, DM). What that means:
   part of any loss gap is this mismatch, not a forecasting failure.
 - **Testing the hypothesis.** On days when the KDE region has a detached lower piece, do violations
   or large losses occur more often than `p_t` predicts? And is that more often than on i.i.d. data
-  with no lower mode (section 9)?
+  with no lower mode (section 9)? For coverage and losses at nominal alpha, compare `hdi_kde` with
+  its control `kde_quantile` (section 10), not with historical simulation.
 
 ## 6. ES under the same density
 
@@ -216,10 +218,66 @@ the true chance is known. The average over windows, in %, is:
 | t3 | 2.5% | 2.49 / 2.74 | 2.43 / 2.45 | 2.60 |
 | t3 | 5% | 4.99 / 5.30 | 4.98 / 4.88 | 5.08 |
 
-EmpiricalHDI violates 0.2 to 0.4 points more often than its level says, even with no volatility clustering.
-A likely reason is that the interval is chosen to be shortest on the same points that define its level;
-this mechanism has not been isolated. On real data the gap is larger at all three levels, so it is not the
-whole story there. KDE smoothing widens the fitted density, which tends to lower its true chance.
+EmpiricalHDI violates 0.2 to 0.4 points more often than its level says, even with no volatility
+clustering. KDE smoothing widens the fitted density, which tends to lower its true chance.
+
+**Where the EmpiricalHDI gap comes from.** (This decomposition is from the review, `reports/review.md`
+finding M1. I checked it with a separate simulation.) Index the bound as an order statistic: the
+bound is `s_(i+1)`, the (i+1)-th smallest of the n window points, so `i` points lie strictly below it
+and the level is `i/n`. The true chance is `F(s_(i+1))`. Add and subtract `(i+1)/(n+1)`:
+
+    true - level  =  [ F(s_(i+1)) - (i+1)/(n+1) ]  +  [ (i+1)/(n+1) - i/n ]
+                       (b) selection                   (a) order-statistic offset
+
+- **(a) The order-statistic offset.** For a continuous F and an index j fixed in advance, `F(s_(j))` is
+  Beta(j, n + 1 - j), with mean `j/(n+1)`. So even a data-independent rule has true chance
+  `(i+1)/(n+1)` while the level says `i/n`. The difference is `(n - i)/(n(n+1))`, about `(1 - p)/(n+1)`:
+  0.099 / 0.097 / 0.095 points at alpha 1 / 2.5 / 5% and n = 1000. This part is not specific to the
+  HDI. Historical simulation has it too: on the same i.i.d. windows its true chance is 1.10 / 2.60 /
+  5.09% (normal) at nominal 1 / 2.5 / 5%.
+- **(b) The selection effect.** The start `i` is not fixed. It is the argmin of the width over the
+  same points the level is computed from. The shortest k-point interval tends to be one that holds
+  *more* points than its true probability warrants, an in-sample optimism (a winner's curse). Its true
+  mass is below that of a fixed-index interval, by 0.24 / 0.38 / 0.52 points (normal). The deficit is
+  shared about equally by the two tails, so the lower end sits higher in F than its index suggests.
+  The effect grows with alpha because the start wanders more: its standard deviation is 3.3 / 6.1 /
+  9.9 positions on normal windows.
+- **Nesting does not contribute.** The nested and the plain estimators differ by at most 0.002 points.
+  arviz's count `floor(m n) + 1` lowers level and truth together and leaves the gap unchanged.
+
+My simulation: 20,000 i.i.d. windows of n = 1000 per law, in percentage points. Standard errors are
+0.002 to 0.005.
+
+| law | alpha | level | true | gap | (a) offset | (b) selection | control: fixed `i = alpha n` |
+|---|---|---|---|---|---|---|---|
+| normal | 1%   | 1.001 | 1.223 | +0.222 | +0.099 | +0.123 | gap +0.101, selection +0.002 |
+| normal | 2.5% | 2.500 | 2.788 | +0.289 | +0.097 | +0.191 | gap +0.100, selection +0.003 |
+| normal | 5%   | 4.998 | 5.351 | +0.353 | +0.095 | +0.258 | gap +0.093, selection -0.002 |
+| t3     | 1%   | 1.000 | 1.192 | +0.193 | +0.099 | +0.094 | gap +0.095, selection -0.004 |
+| t3     | 2.5% | 2.496 | 2.743 | +0.247 | +0.097 | +0.149 | gap +0.091, selection -0.006 |
+| t3     | 5%   | 5.009 | 5.312 | +0.303 | +0.095 | +0.208 | gap +0.087, selection -0.008 |
+
+The control column fixes the start at `alpha n` in advance. Its selection term is zero within
+noise, and the offset (a) is all that remains. This confirms the split.
+
+**What can be removed, and how.**
+- **Part (a) is a matter of definition.** Reporting the level as `(i+1)/(n+1)` instead of `i/n`
+  removes it: that is the exact mean true chance for any start fixed in advance. Two costs. The
+  level would no longer be "the share of window points below the bound". And it can exceed `2 alpha`
+  by a hair when the interval sits at the top of the sample, since `(2 alpha n + 1)/(n+1) > 2 alpha`.
+  The model keeps `i/n`, and its outputs are unchanged. Read the level as about 0.1 points low at
+  n = 1000, as you would for historical simulation.
+- **Part (b) needs a different estimator.** It lives in the bound itself, not in its label. The
+  bound is biased upward in F because it was chosen on the same points. No relabelling of the same
+  bound removes it without a model of F, since its size depends on the law (+0.12 normal against
+  +0.09 t3 at 1%). Some estimators avoid it. One option is to choose the start on one part of the
+  data and read the bound on another, which costs variance. Smoothing before choosing, as KDEHDI does,
+  averages over the gaps the argmin exploits. A simulation-calibrated correction is a third option.
+  None of these is used for `hdi_empirical`, which stays as defined.
+
+On real data both parts are present, on top of the clustering excess that every 1000-day i.i.d.
+window has. So part of hdi_empirical's over-violation at nominal alpha is this built-in bias. It is
+not evidence of asymmetry or of lower-tail modes.
 
 ## 8. KDEHDI in detail
 
@@ -297,7 +355,47 @@ than 15 independent cases. It is the kind of signal the hypothesis needs, but it
 until compared with a null fitted to IBM itself. These pieces make the 1% bound jumpy. The 99.9th percentile of
 its daily change is about 50% of its level on IBM, against 10% for the historical quantile.
 
-## 10. What I took from the author's smefit HDI (PR #137), and what I changed
+## 10. The control: the alpha-quantile of the same KDE (`kde_quantile`)
+
+**What it is.** `KDEQuantile` takes the same Gaussian KDE as `KDEHDI`, with the same window, the same
+bandwidth rule and the same default (Silverman). It reports that KDE's ordinary alpha-quantile as the
+VaR, instead of the lower end of its HDR of mass `1 - 2 alpha`. The KDE is a mixture of n normals, so
+its CDF is exact:
+
+    F(q) = (1/n) sum_i Phi((q - x_i) / h).
+
+The quantile solves `F(q) = alpha` by Newton's method with a bracket (safeguarded Newton, falling
+back to bisection), to `|F(q) - alpha| <= 1e-12`. It uses no grid. The ES is the exact mixture ES
+below q, the same formula as `KDEHDI`'s (section 6). There is no `level` column, because the level is
+alpha by construction.
+
+**Why it is the right comparison.** `hdi_kde` differs from historical simulation in two ways at once.
+(i) It smooths: the KDE has variance `s^2 + h^2` and tails fatter than the sample's, so its lower
+quantiles sit further out. (ii) It reads the bound off the HDR instead of a quantile. Any difference
+between `hdi_kde` and historical simulation mixes the two. `kde_quantile` keeps (i) and drops (ii), so
+`hdi_kde` minus `kde_quantile` isolates what the highest-density construction adds: the skew effect of
+section 3 and the reaction to detached lower pieces (section 9). The review found that the good
+coverage of `hdi_kde` may come from (i) alone (`reports/review.md`, finding H1). Only this comparison
+can tell. Pinball, FZ0, Diebold-Mariano and the coverage tests all apply to it unchanged.
+
+What to expect where the two should agree:
+- **Symmetric unimodal KDE.** The HDR is `[q_alpha, q_{1 - alpha}]`, so the two coincide up to
+  `hdi_kde`'s grid error (tested on mirrored windows, to `1e-4 h`).
+- **i.i.d. windows.** Same 4000 windows of n = 1000 per law. The control's true chance is 0.89 / 2.26 /
+  4.63% (normal) and 1.03 / 2.48 / 4.87% (t3), at alpha 1 / 2.5 / 5%. `hdi_kde`'s is 0.89 / 2.28 / 4.64%
+  and 0.96 / 2.46 / 4.90%. Smoothing makes both conservative on normal data. The HDR changes little,
+  except at 1% on t3, where the detached tail pieces push `hdi_kde`'s bound further out.
+- **Where they differ.** A left-skewed KDE puts the HDI bound *above* the quantile (smaller VaR,
+  section 3). A detached lower piece inside the region puts it *below* (larger VaR). If the hypothesis
+  holds, `hdi_kde` should beat `kde_quantile` on the days with a detached lower piece. That is the
+  conditional comparison to make, against the null of section 9.
+
+On three symbols over the full period (IBM, TXN, KO), the violation counts reproduce the reviewer's
+independent KDE quantile exactly, at all three alphas. Runtime: about 8-9 s per symbol over 1980-2026
+(10,814 forecasts). Each Newton step evaluates the full mixture CDF, and a handful of steps reach the
+tolerance. The vectorised path is bit-identical to the loop.
+
+## 11. What I took from the author's smefit HDI (PR #137), and what I changed
 
 Source: `LucaMantani/new_smefit` PR #137 "HDI credible intervals", `smefit/credible_intervals.py`
 at commit `af809d5`. Reused with the author's permission and credited in the module docstring.
