@@ -84,15 +84,30 @@ def local_symbols() -> list[str]:
                   and any(p.glob("*.days.valid.parquet")))
 
 
-def load_ohlcv(symbol: str) -> pd.DataFrame:
-    """Daily OHLCV for one symbol, indexed by trading date (tz-naive)."""
+def stale_rows(df: pd.DataFrame) -> pd.Series:
+    """Rows the source forward-filled: zero volume and a close equal to the previous row's close.
+
+    The DAX names carry such rows on Frankfurt exchange holidays (Dec 24-26 and 31, Jan 1, May 1,
+    Oct 3, Easter); the US names have at most one. They are not trading days, and a return of
+    exactly 0 on them would count as a day without a violation.
+    """
+    return (df["volume"] == 0) & (df["close"] == df["close"].shift(1))
+
+
+def load_ohlcv(symbol: str, drop_stale: bool = True) -> pd.DataFrame:
+    """Daily OHLCV for one symbol, indexed by trading date (tz-naive).
+
+    ``drop_stale`` (default) removes the forward-filled rows found by ``stale_rows``; the return
+    across a dropped day is then the move from the last real close, as for any non-trading day.
+    """
     path = RAW_DIR / _daily_path(symbol)
     if not path.exists():
         raise FileNotFoundError(f"{path} not found; run `python -m tailrisk.data download --symbols {symbol}`")
     df = pd.read_parquet(path)
     df.index = pd.to_datetime(df["time"], unit="s").dt.normalize().rename("date")
     df = df.drop(columns=["symbol", "time"])
-    return df[~df.index.duplicated(keep="last")].sort_index()
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    return df[~stale_rows(df)] if drop_stale else df
 
 
 def load_prices(symbols: list[str] | None = None, field: str = "close") -> pd.DataFrame:
@@ -113,7 +128,8 @@ def coverage(symbols: list[str] | None = None) -> pd.DataFrame:
     """One row per symbol with history length and basic data-quality flags."""
     rows = []
     for s in symbols or local_symbols():
-        df = load_ohlcv(s)
+        raw = load_ohlcv(s, drop_stale=False)
+        df = raw[~stale_rows(raw)]
         close = df["close"]
         r = log_returns(close)
         gaps = close.index.to_series().diff().dt.days
@@ -122,6 +138,7 @@ def coverage(symbols: list[str] | None = None) -> pd.DataFrame:
             "first": close.index.min().date(),
             "last": close.index.max().date(),
             "n_days": len(close),
+            "n_stale_dropped": int(stale_rows(raw).sum()),
             "years": round((close.index.max() - close.index.min()).days / 365.25, 1),
             "n_nonpositive": int((close <= 0).sum()),
             "n_gaps_gt_7d": int((gaps > 7).sum()),

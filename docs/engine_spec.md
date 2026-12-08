@@ -31,6 +31,11 @@ notebooks/overview.ipynb   the self-explanatory dashboard
 ## Data
 - Daily **log returns** of TroveLedger adjusted closes (split- and dividend-adjusted), one symbol at a time:
   `data.log_returns(data.load_prices([sym])[sym]).loc[config.START:config.END]`. Never forward-fill.
+- Rows the source forward-filled are dropped (`data.stale_rows`: zero volume and a close equal to the previous
+  close). They are exchange holidays: 80-113 per DAX name, mostly Frankfurt holidays, and one each for IBM,
+  MO and AXP since 1980. A return of 0 on them is not a trading day and would count as a day without a
+  violation. The return across a dropped day is the move from the last real close. (Author's decision,
+  2026-12-08, after review finding M6.)
 - The dataset is pinned to one commit (`data.REVISION`).
 
 ## Sign convention

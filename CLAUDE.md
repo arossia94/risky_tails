@@ -24,6 +24,7 @@ backtests, credit-default models.
 ## Decisions (signed off by the author; do not change without asking)
 - **Data**: TroveLedger (`Traders-Lab/TroveLedger` on Hugging Face, CC BY-NC-SA 4.0, Yahoo Finance via
   yfinance), daily, split- and dividend-adjusted closes, pinned to the commit in `tailrisk.data.REVISION`.
+  Rows the source forward-filled (zero volume, unchanged close: mostly DAX holidays) are dropped (2026-12-08).
 - **Universe and period**: `src/tailrisk/config.py`. That's 14 US large caps from 1980, QQQ, and 5 DAX
   names from 1996-98, through 2026-11-13. Daily log returns, window 1000, alphas 1% / 2.5% / 5%.
 - **HDI-VaR** (revised by the author on 2026-11-22): the HDI-VaR at level alpha is the lower end of the HDI
