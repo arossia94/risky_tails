@@ -96,6 +96,45 @@ window is shared by all methods and a longer one costs stationarity. Tests: leve
 for N(0, 1) data; above alpha for a left-skewed and below for a right-skewed distribution. Report the
 implied levels on the same real-data check you ran before.
 
+## Revision (2026-12-08): KDE quantile control, and the EmpiricalHDI gap
+The Phase 3 review (`reports/review.md`, finding H1) found that the plain alpha-quantile of the same KDE
+covers as well as `hdi_kde`, or better. So the good coverage of `hdi_kde` may come from the smoothing, not from
+the highest-density construction. The author decided to add that quantile as a control method.
+
+**`KDEQuantile`** (in `hdi.py`, `name = "kde_quantile"`, `measures = ("var", "es")`, `refit_every = 1`,
+with a vectorized `forecast_windows`). It uses the same Gaussian KDE as `KDEHDI`: the same `bandwidth` rule and
+default, and the same window. The only difference from `hdi_kde` is the last step: the alpha-quantile of the KDE
+instead of the HDI lower end, so the comparison isolates what the HDI adds.
+- VaR: the exact alpha-quantile of the Gaussian mixture, from its CDF `mean_i Phi((q - x_i) / h)`, found by
+  safeguarded Newton with bisection fallback to an absolute tolerance of 1e-12 in probability. Use the
+  mixture, not the grid, so the quantile is exact; reuse the existing helpers (`bandwidth`, `_kde_tail`) and
+  keep the module's style.
+- ES: the exact KDE expected shortfall below that quantile, computed the same way as `KDEHDI`'s ES.
+- No `level` measure: it is alpha by construction.
+- Do not change `EmpiricalHDI` or `KDEHDI`. Their outputs must stay bit-identical to `tests/golden/`.
+  Run `tests/test_golden.py`.
+- Tests: the quantile matches `scipy.stats.norm.ppf` on a one-point window (where the KDE is a single
+  normal), and on a two-point window it matches a brute-force root of the mixture CDF. The mixture CDF at
+  the VaR equals alpha to 1e-10 on random t3 windows. The fast path equals the loop
+  (`engine.check_fast_path`). VaR and ES are monotone in alpha. On symmetric data it agrees with `hdi_kde`
+  within grid error.
+- The coordinator registers it in `methods/__init__.py` and writes its golden file; do not edit those.
+
+**Explainer** (`docs/methods/hdi_bound.md`):
+- Add a short section on the control: what it is, and why it is the right comparison for the HDI-VaR.
+  Do not quote backtest numbers; the report does that.
+- Section 7 (the EmpiricalHDI gap): replace "the cause is not isolated" with the review's decomposition
+  (finding M1). Verify the numbers with your own simulation before writing them.
+  - (a) The order-statistic offset: for continuous F, `E F(s_(i+1)) = (i+1)/(n+1)` against the reported
+    `i/n`, so the level understates the true chance by about `(1-p)/(n+1)`, about 0.1 point at n = 1000. Historical
+    simulation has the same offset.
+  - (b) The selection effect: the interval is chosen as the shortest on the same points it is scored on.
+  - Nesting does not contribute.
+
+  State which part a different level definition could remove, and which only a change of estimator could.
+
 ## Finish with
 Files written, test results, runtime on one real symbol over the full period, the bandwidth and grid
-choices, whether monotonicity holds in practice, and any issue with the spec. Do not commit.
+choices, whether monotonicity holds in practice, and any issue with the spec. For the 2026-12-08 revision,
+also: the kde_quantile runtime per symbol, and your simulation numbers for the section 7 decomposition.
+Do not commit.
