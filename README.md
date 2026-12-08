@@ -72,9 +72,9 @@ uv pip install --python .venv -e ".[dev]"     # add the dl extra (torch) for the
 
 ## License and attribution
 The code is under the MIT License ([LICENSE](LICENSE)). The data comes from TroveLedger under
-CC BY-NC-SA 4.0, and the data-derived files in this repository (`tests/golden/`, `reports/backtest/`) are
-distributed under the same license: non-commercial use only, with attribution, and share-alike. Raw prices
-are not redistributed; download them with `tailrisk.data`.
+CC BY-NC-SA 4.0, and the data-derived files in this repository (`tests/golden/`, `reports/backtest/`,
+`reports/review_checks/out/`, `reports/seeds/`) are distributed under the same license: non-commercial use
+only, with attribution, and share-alike. Raw prices are not redistributed; download them with `tailrisk.data`.
 
 ## Authorship
 
