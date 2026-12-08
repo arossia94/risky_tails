@@ -110,3 +110,13 @@ def test_n_jobs_gives_the_same_outputs(tmp_path):
         pd.testing.assert_frame_equal(parallel[key], serial[key], check_exact=True)
     assert parallel["manifest"]["config"]["n_jobs"] == 2
     assert parallel["manifest"]["timings_seconds"] == {} and parallel["manifest"]["total_seconds"] > 0
+
+
+@needs_data
+def test_manifest_git_state_is_read_before_outputs_are_written(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(run, "_git", lambda *a: calls.append((a, (tmp_path / "backtest").exists())) or "")
+    run.main(["--symbols", SYMBOL, "--methods", "historical", "--reports-dir", str(tmp_path), "--window", "250",
+              "--start", "2018-01-01", "--end", "2019-12-31"])
+    status_calls = [written for args, written in calls if args[0] == "status"]
+    assert status_calls == [False]

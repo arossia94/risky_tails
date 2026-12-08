@@ -66,6 +66,9 @@ def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path |
     (``engine.run_many``). The forecasts are identical to a serial run; only the timings change:
     the manifest then records the total wall time, not a time per (symbol, method).
     """
+    # Git state of the code that produces this run, read before any output is written (the outputs
+    # themselves would otherwise make the tree look dirty).
+    git_commit, git_dirty = _git("rev-parse", "HEAD"), bool(_git("status", "--porcelain"))
     reports_dir = Path(reports_dir) if reports_dir is not None else data.REPORTS_DIR
     bt_dir = reports_dir / "backtest"
     bt_dir.mkdir(parents=True, exist_ok=True)
@@ -99,8 +102,8 @@ def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path |
 
     manifest = {
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "git_commit": _git("rev-parse", "HEAD"),
-        "git_dirty": bool(_git("status", "--porcelain")),
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
         "data": {"repo": data.REPO_ID, "revision": data.REVISION,
                  "first_return_date": str(min(r.index.min() for r in returns.values()).date()),
                  "last_return_date": str(max(r.index.max() for r in returns.values()).date())},
