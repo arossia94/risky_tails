@@ -10,25 +10,25 @@ notebook (`notebooks/overview.ipynb`) come next. Until then the numbers in `repo
 preliminary.
 
 ## Data
-[TroveLedger](https://huggingface.co/datasets/Traders-Lab/TroveLedger) (Hugging Face, CC BY-NC-SA 4.0;
-Yahoo Finance via yfinance), daily split- and dividend-adjusted closes, pinned to a fixed dataset
-revision (`tailrisk.data.REVISION`), so every download gets the same files. The prices are not committed:
-the download script is (see [Reproducing the results](#reproducing-the-results)). Rows the source
-forward-filled on exchange holidays (zero volume, unchanged close) are dropped when the data is loaded.
 
-Universe and period (`src/tailrisk/config.py`): 14 US large caps from 1980, QQQ from 1999, and 5 DAX
+
+**Source:** [TroveLedger](https://huggingface.co/datasets/Traders-Lab/TroveLedger) (Hugging Face, CC BY-NC-SA 4.0;
+Yahoo Finance via yfinance), daily split- and dividend-adjusted closes, pinned to a fixed dataset
+revision (`tailrisk.data.REVISION`) to ensure reproducibility. The data is not committed but can be downloaded following the section [Reproducing the results](#reproducing-the-results). The source has rows that are forward-filled on exchange holidays, but these are dropped when the data is loaded to avoid an artificial reduction of volatility.
+
+**Universe and period (`src/tailrisk/config.py`):** 14 US large caps from 1980, QQQ from 1999, and 5 DAX
 names from 1996-98, through 2026-11-13. Daily log returns, rolling window of 1000 days, levels
-alpha = 1%, 2.5% and 5%.
+of $\alpha$ = 1%, 2.5% and 5%.
 
 ## Measures to compare
-1. **VaR**: historical simulation, Gaussian, Student-t.
-2. **ES (CVaR)**: the same estimators.
-3. **HDI-VaR**: the alpha-level VaR is the lower end of the `1 - 2 alpha` highest-density region of the
-   predictive return distribution (empirical shortest interval and KDE region). It equals the usual VaR
+1. **VaR**: Value at Risk computed via historical simulation, Gaussian, Student-t techniques.
+2. **ES (CVaR)**: Conditional Value at Risk (aka Expected Shortfall) computed from the same estimators.
+3. **HDI-VaR**: the alpha-level VaR is the lower end of the $1 - 2\, \alpha $ highest-density interval (HDI, aka highest-density region HDR) of the
+   predicted return distribution. It equals the usual VaR
    for a symmetric unimodal density, and departs from it under asymmetry or multimodality. This is a new
-   method proposed in this repo. Its control, `kde_quantile`, is the plain alpha-quantile of the same KDE:
+   method proposed in this repo. Its control, `kde_quantile`, is the plain $\alpha$-quantile of the same KDE:
    comparing the two separates the effect of the highest-density construction from that of the smoothing.
-4. **Quantile CNN**: Petneházi, [arXiv:1908.07978](https://arxiv.org/abs/1908.07978), trained on one
+4. **Quantile CNN**: Implementation of the Convolutional Neural Network proposed by Petneházi, [arXiv:1908.07978](https://arxiv.org/abs/1908.07978), trained on one
    symbol at a time. `qcnn` trains on up to 2500 days; `qcnn_w1000` on the same 1000 days as the others.
 
 Each method is an independent module on a common rolling engine; the contract is in
@@ -38,7 +38,7 @@ Each method is an independent module on a common rolling engine; the contract is
 ## Evaluation
 Rolling out-of-sample forecasts, scored with Kupiec (unconditional coverage), Christoffersen
 (independence), pinball loss, Diebold-Mariano, and the Fissler-Ziegel (FZ0) loss for VaR and ES jointly.
-The HDI-VaR is scored at its nominal alpha like any VaR, and its own implied level is reported next to it,
+The HDI-VaR is scored at its nominal $\alpha$ like any VaR, and its own implied level is reported next to it,
 with a coverage test against that level. What each test checks, and how to read the tables, is in
 [docs/methods/backtesting.md](docs/methods/backtesting.md).
 
