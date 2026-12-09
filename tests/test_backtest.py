@@ -116,6 +116,68 @@ def test_wilson():
     assert lo < 0.5 < hi and lo == pytest.approx(0.4038, abs=1e-3)
 
 
+# ---- Block bootstrap -----------------------------------------------------------------------
+
+def _markov_01(n, p_stay1, rate, seed):
+    """0/1 chain with stationary P(1) = rate; p_stay1 = P(1 | 1) sets the clustering."""
+    rng = np.random.default_rng(seed)
+    p01 = rate * (1 - p_stay1) / (1 - rate)
+    v = np.empty(n, dtype=int)
+    s = 0
+    for t, u in enumerate(rng.random(n)):
+        s = int(u < (p_stay1 if s else p01))
+        v[t] = s
+    return v
+
+
+def test_block_length_small_for_iid_and_larger_for_clustered():
+    rng = np.random.default_rng(0)
+    iid = (rng.random(5000) < 0.05).astype(float)
+    clustered = _markov_01(5000, 0.6, 0.05, 1).astype(float)
+    b_iid, b_cl = bt.optimal_block_length(iid), bt.optimal_block_length(clustered)
+    assert 1.0 <= b_iid < 5.0
+    assert b_cl > 2 * b_iid
+    assert bt.optimal_block_length(np.zeros(100)) == 1.0  # constant series
+    assert bt.optimal_block_length(np.r_[np.zeros(50), np.ones(50)]) <= np.ceil(min(3 * 10, 100 / 3))  # cap
+
+
+def test_block_bootstrap_iid_matches_wilson_and_is_deterministic():
+    rng = np.random.default_rng(2)
+    v = (rng.random(20000) < 0.05).astype(float)
+    lo, hi, b = bt.block_bootstrap_rate_interval(v, np.ones_like(v), block=1, n_boot=4000, seed=3)
+    wlo, whi = bt.wilson_interval(int(v.sum()), len(v))
+    assert b == 1 and lo < v.mean() < hi
+    assert (hi - lo) == pytest.approx(whi - wlo, rel=0.1)
+    assert bt.block_bootstrap_rate_interval(v, np.ones_like(v), seed=3) ==         bt.block_bootstrap_rate_interval(v, np.ones_like(v), seed=3)
+
+
+def test_block_bootstrap_widens_with_clustering():
+    v = _markov_01(20000, 0.6, 0.05, 4).astype(float)
+    ones = np.ones_like(v)
+    w1 = np.subtract(*bt.block_bootstrap_rate_interval(v, ones, block=1, seed=0)[1::-1])
+    lo, hi, b = bt.block_bootstrap_rate_interval(v, ones, seed=0)
+    assert b > 1 and (hi - lo) > 1.3 * w1
+    # P(1|1) = 0.6 inflates the variance of the mean by (1 + rho) / (1 - rho), rho = (0.6 - p01) / 1
+    p01 = 0.05 * 0.4 / 0.95
+    rho = 0.6 - p01
+    assert (hi - lo) / w1 == pytest.approx(np.sqrt((1 + rho) / (1 - rho)), rel=0.25)
+
+
+def test_block_bootstrap_pooled_rate_and_ratio():
+    """Pooled form: x[t] violations among n[t] symbols; whole-date resampling is a ratio estimator."""
+    rng = np.random.default_rng(5)
+    n = rng.integers(1, 4, size=3000).astype(float)
+    x = rng.binomial(n.astype(int), 0.05).astype(float)
+    lo, hi, _ = bt.block_bootstrap_rate_interval(x, n, seed=1)
+    assert lo < x.sum() / n.sum() < hi and 0 < lo and hi < 0.1
+    # perfectly correlated symbols (all violate together) give a wider interval than independent ones
+    common = (rng.random(3000) < 0.05).astype(float)
+    lo_c, hi_c, _ = bt.block_bootstrap_rate_interval(3 * common, np.full(3000, 3.0), block=1, seed=1)
+    ind = rng.binomial(3, 0.05, size=3000).astype(float)
+    lo_i, hi_i, _ = bt.block_bootstrap_rate_interval(ind, np.full(3000, 3.0), block=1, seed=1)
+    assert (hi_c - lo_c) > 1.4 * (hi_i - lo_i)  # ratio sqrt(3) in theory
+
+
 # ---- Pinball and FZ0 -----------------------------------------------------------------------
 
 def test_pinball_known_value():
@@ -229,8 +291,14 @@ def test_tables_shape_columns_and_pooling():
     v = bt.violations(r1, f1["a"][("var", 0.05)])
     assert row["violations"] == v.sum() and row["n"] == len(v)
     assert row["rate_ci_low"] <= row["rate"] <= row["rate_ci_high"]
+    assert row["rate_bb_low"] <= row["rate"] <= row["rate_bb_high"] and row["bb_block"] >= 1
     pooled = bt.pooled_table(t)
     assert len(pooled) == 4 and (pooled["symbol"] == "POOLED").all()
+    assert pooled["rate_bb_low"].isna().all() and (pooled["bb_block"] == 0).all()
+    pooled_bb = bt.pooled_table(t, fcs, rets)
+    assert pooled_bb.drop(columns=["rate_bb_low", "rate_bb_high", "alpha_in_bb", "bb_block"]).equals(
+        pooled.drop(columns=["rate_bb_low", "rate_bb_high", "alpha_in_bb", "bb_block"]))
+    assert (pooled_bb["rate_bb_low"] <= pooled_bb["rate"]).all() and (pooled_bb["rate"] <= pooled_bb["rate_bb_high"]).all()
     prow = pooled[(pooled.method == "a") & (pooled.alpha == 0.05)].iloc[0]
     sub = t[(t.method == "a") & (t.alpha == 0.05)]
     assert prow["n"] == sub["n"].sum() and prow["violations"] == sub["violations"].sum()

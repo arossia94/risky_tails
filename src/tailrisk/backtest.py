@@ -46,6 +46,82 @@ def wilson_interval(x: int, n: int, level: float = 0.95) -> tuple[float, float]:
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
+def optimal_block_length(z: np.ndarray) -> float:
+    """Block length for the circular block bootstrap of the mean of ``z`` (Politis and White 2004,
+    with the correction of Patton, Politis and White 2009).
+
+    ``b = (2 G^2 / D)^(1/3) n^(1/3)`` with ``G = sum_k lambda(k/M) |k| R(k)``, ``D = (4/3) g^2`` and
+    ``g = sum_k lambda(k/M) R(k)`` (the long-run variance), where R is the sample autocovariance and
+    lambda the flat-top kernel. The bandwidth ``M = 2 m``, where m is the first lag after which
+    ``K = max(5, sqrt(log10 n))`` consecutive autocorrelations are all below ``2 sqrt(log10(n) / n)``.
+    The result is capped at ``min(3 sqrt(n), n / 3)`` and is at least 1.
+    """
+    z = np.asarray(z, dtype=float)
+    n = len(z)
+    if n < 4:
+        return 1.0
+    u = z - z.mean()
+    acov0 = float(u @ u) / n
+    if acov0 <= 0:
+        return 1.0
+    kn = max(5, int(np.sqrt(np.log10(n))))
+    mmax = min(int(np.ceil(np.sqrt(n))) + kn, n - 1)
+    acov = np.array([acov0] + [float(u[: n - k] @ u[k:]) / n for k in range(1, mmax + 1)])
+    small = np.abs(acov / acov0) < 2.0 * np.sqrt(np.log10(n) / n)
+    mhat = mmax
+    for m in range(1, mmax - kn + 1):
+        if small[m + 1: m + kn + 1].all():
+            mhat = m
+            break
+    big_m = min(2 * mhat, mmax)
+    k = np.arange(-big_m, big_m + 1)
+    t = np.abs(k) / big_m
+    lam = np.where(t <= 0.5, 1.0, 2.0 * (1.0 - t))
+    r = acov[np.abs(k)]
+    g = float(np.sum(lam * np.abs(k) * r))
+    d = (4.0 / 3.0) * float(np.sum(lam * r)) ** 2
+    if d <= 0:
+        return 1.0
+    b = (2.0 * g * g / d) ** (1.0 / 3.0) * n ** (1.0 / 3.0)
+    return float(min(max(b, 1.0), np.ceil(min(3.0 * np.sqrt(n), n / 3.0))))
+
+
+def block_bootstrap_rate_interval(x: np.ndarray, n: np.ndarray, level: float = 0.95,
+                                  block: int | None = None, n_boot: int = 2000,
+                                  seed: int = 0) -> tuple[float, float, int]:
+    """Percentile interval for the rate ``sum x / sum n`` by a circular block bootstrap over dates.
+
+    ``x[t]`` is the number of violations on date t and ``n[t]`` the number of forecasts that day (1 for
+    a single symbol, the number of symbols present for the pooled rate). Resampling whole dates keeps
+    the dependence across symbols, and blocks of ``block`` consecutive dates (wrapping around the end)
+    keep the dependence over time up to that length. ``block=None`` uses ``optimal_block_length`` on
+    the linearised series ``x - rate * n``. Returns ``(low, high, block)``. Deterministic given
+    ``seed``.
+    """
+    x = np.asarray(x, dtype=float)
+    n = np.asarray(n, dtype=float)
+    t_len = len(x)
+    if t_len == 0 or n.sum() <= 0:
+        return (np.nan, np.nan, 0)
+    if block is None:
+        block = int(round(optimal_block_length(x - (x.sum() / n.sum()) * n)))
+    block = int(min(max(block, 1), t_len))
+    # sum of x and n over the block starting at each date, wrapping around the end
+    cx = np.concatenate([[0.0], np.concatenate([x, x[: block - 1]]).cumsum()])
+    cn = np.concatenate([[0.0], np.concatenate([n, n[: block - 1]]).cumsum()])
+    bx = cx[block: block + t_len] - cx[:t_len]
+    bn = cn[block: block + t_len] - cn[:t_len]
+    n_blocks = int(np.ceil(t_len / block))
+    rng = np.random.default_rng(seed)
+    rates = np.empty(n_boot)
+    chunk = max(1, 2_000_000 // n_blocks)
+    for i in range(0, n_boot, chunk):
+        starts = rng.integers(0, t_len, size=(min(chunk, n_boot - i), n_blocks))
+        rates[i: i + len(starts)] = bx[starts].sum(axis=1) / bn[starts].sum(axis=1)
+    lo, hi = np.quantile(rates, [(1 - level) / 2, (1 + level) / 2])
+    return (float(lo), float(hi), block)
+
+
 def _loglik_bernoulli(x: float, n: float, p: float) -> float:
     """x ln p + (n-x) ln(1-p), with 0 ln 0 = 0."""
     return float(xlogy(x, p) + xlogy(n - x, 1 - p))
@@ -251,15 +327,16 @@ def diebold_mariano(loss_a: pd.Series, loss_b: pd.Series, lags: int | None = Non
 
 TABLE_COLUMNS = [
     "symbol", "method", "alpha", "is_hdi", "n", "violations", "rate", "rate_ci_low", "rate_ci_high",
-    "alpha_in_ci", "rate_over_alpha", "kupiec_lr", "kupiec_p", "ind_lr", "ind_p", "cc_lr", "cc_p",
+    "alpha_in_ci", "rate_bb_low", "rate_bb_high", "alpha_in_bb", "bb_block", "rate_over_alpha", "kupiec_lr", "kupiec_p", "ind_lr", "ind_p", "cc_lr", "cc_p",
     "n00", "n01", "n10", "n11", "pinball", "fz0", "mean_var", "mean_es",
     *LEVEL_COLUMNS,
 ]
 
 
 def _row_from_stats(symbol, method, alpha, is_hdi, n, x, counts, pinball, fz0, mean_var, mean_es,
-                    level=None, ci_level=0.95) -> dict:
+                    level=None, bb=None, ci_level=0.95) -> dict:
     lo, hi = wilson_interval(x, n, ci_level)
+    bb_lo, bb_hi, bb_block = bb if bb is not None else (np.nan, np.nan, 0)
     kup_lr, kup_p = kupiec_pof(x, n, alpha)
     ind_lr, ind_p = christoffersen_ind_from_counts(*counts)
     if np.isnan(ind_lr):
@@ -268,7 +345,9 @@ def _row_from_stats(symbol, method, alpha, is_hdi, n, x, counts, pinball, fz0, m
     return {
         "symbol": symbol, "method": method, "alpha": alpha, "is_hdi": bool(is_hdi), "n": int(n),
         "violations": int(x), "rate": x / n if n else np.nan, "rate_ci_low": lo, "rate_ci_high": hi,
-        "alpha_in_ci": bool(lo <= alpha <= hi), "rate_over_alpha": (x / n) / alpha if n else np.nan,
+        "alpha_in_ci": bool(lo <= alpha <= hi), "rate_bb_low": bb_lo, "rate_bb_high": bb_hi,
+        "alpha_in_bb": bool(bb_lo <= alpha <= bb_hi), "bb_block": int(bb_block),
+        "rate_over_alpha": (x / n) / alpha if n else np.nan,
         "kupiec_lr": kup_lr, "kupiec_p": kup_p, "ind_lr": ind_lr, "ind_p": ind_p,
         "cc_lr": cc_lr, "cc_p": float(stats.chi2.sf(cc_lr, 2)),
         "n00": counts[0], "n01": counts[1], "n10": counts[2], "n11": counts[3],
@@ -278,8 +357,11 @@ def _row_from_stats(symbol, method, alpha, is_hdi, n, x, counts, pinball, fz0, m
 
 
 def backtest_rows(returns: pd.Series, fc: pd.DataFrame, symbol: str, method: str,
-                  is_hdi: bool = False) -> list[dict]:
-    """One table row per alpha for a single (symbol, method) forecast frame."""
+                  is_hdi: bool = False, boot_seed: int = 0) -> list[dict]:
+    """One table row per alpha for a single (symbol, method) forecast frame.
+
+    The block-bootstrap interval (``rate_bb_*``) uses ``boot_seed``, so tables are deterministic.
+    """
     rows = []
     has_es = "es" in fc.columns.get_level_values(0)
     for alpha in sorted(fc["var"].columns):
@@ -293,30 +375,37 @@ def backtest_rows(returns: pd.Series, fc: pd.DataFrame, symbol: str, method: str
         lev = None
         if ("level", alpha) in fc.columns:  # only the diagnostic columns; never used in the losses
             lev = level_coverage_test(v, fc[("level", alpha)].to_numpy())
+        bb = block_bootstrap_rate_interval(v, np.ones(len(v)), seed=boot_seed)
         rows.append(_row_from_stats(symbol, method, float(alpha), is_hdi, len(v), int(v.sum()),
-                                    transition_counts(v), float(pin), fz, float(var.mean()), es_mean, lev))
+                                    transition_counts(v), float(pin), fz, float(var.mean()), es_mean, lev, bb))
     return rows
 
 
 def backtest_table(returns_by_symbol: Mapping[str, pd.Series],
                    forecasts: Mapping[tuple[str, str], pd.DataFrame],
-                   hdi_methods: Iterable[str] = ()) -> pd.DataFrame:
+                   hdi_methods: Iterable[str] = (), boot_seed: int = 0) -> pd.DataFrame:
     """Per (symbol, method, alpha) table. ``forecasts`` maps (symbol, method) to a forecast frame."""
     hdi = set(hdi_methods)
     rows = []
     for (symbol, method), fc in forecasts.items():
-        rows += backtest_rows(returns_by_symbol[symbol], fc, symbol, method, method in hdi)
+        rows += backtest_rows(returns_by_symbol[symbol], fc, symbol, method, method in hdi, boot_seed)
     return pd.DataFrame(rows, columns=TABLE_COLUMNS)
 
 
 def pooled_table(table: pd.DataFrame,
-                 forecasts: Mapping[tuple[str, str], pd.DataFrame] | None = None) -> pd.DataFrame:
+                 forecasts: Mapping[tuple[str, str], pd.DataFrame] | None = None,
+                 returns_by_symbol: Mapping[str, pd.Series] | None = None,
+                 boot_seed: int = 0) -> pd.DataFrame:
     """Pool across symbols per (method, alpha), from the per-symbol table.
 
     Violation counts and days are summed; Christoffersen uses the sum of within-symbol transition
     counts (no transition crosses a symbol boundary). Mean losses are weighted by n. The pooled
-    Kupiec test treats symbols as independent, which cross-sectional correlation violates (the
-    test over-rejects); read it as descriptive.
+    Kupiec test and Wilson interval treat all symbol-days as independent, which cross-sectional
+    correlation and clustering violate (too narrow, over-rejects); read them as descriptive.
+
+    Block bootstrap (``rate_bb_*``): needs ``forecasts`` and ``returns_by_symbol``. The violations
+    of all symbols are summed per date, and dates are resampled in blocks
+    (``block_bootstrap_rate_interval``), which keeps both dependences. Without them it is NaN.
 
     Level columns: mean level weighted by n, expected counts and variances summed, z from those sums.
     The p-value needs the daily levels, so pass ``forecasts``: the per-symbol Poisson-binomial
@@ -345,8 +434,14 @@ def pooled_table(table: pd.DataFrame,
                     lv = lv[~np.isnan(lv)]
                     pmf = np.convolve(pmf, poisson_binomial_pmf(lv, _pb_kmax(lv)))
                 lev["level_p"] = poisson_binomial_two_sided_p(pmf, int(gl["violations"].sum()))
+        bb = None
+        if forecasts is not None and returns_by_symbol is not None:
+            per_date = pd.concat([violations(returns_by_symbol[s], forecasts[(s, method)][("var", alpha)])
+                                  for s in g["symbol"]], axis=1).sort_index()
+            bb = block_bootstrap_rate_interval(per_date.sum(axis=1).to_numpy(),
+                                               per_date.notna().sum(axis=1).to_numpy(), seed=boot_seed)
         rows.append(_row_from_stats("POOLED", method, alpha, bool(g["is_hdi"].any()), n, x, counts,
-                                    wmean("pinball"), wmean("fz0"), wmean("mean_var"), wmean("mean_es"), lev))
+                                    wmean("pinball"), wmean("fz0"), wmean("mean_var"), wmean("mean_es"), lev, bb))
     return pd.DataFrame(rows, columns=TABLE_COLUMNS)
 
 

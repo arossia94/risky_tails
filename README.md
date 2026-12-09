@@ -38,6 +38,8 @@ Each method is an independent module on a common rolling engine; the contract is
 ## Evaluation
 Rolling out-of-sample forecasts, scored with Kupiec (unconditional coverage), Christoffersen
 (independence), pinball loss, Diebold-Mariano, and the Fissler-Ziegel (FZ0) loss for VaR and ES jointly.
+Violation rates get two intervals: the usual binomial (Wilson) one, and a block-bootstrap one that allows
+for violations clustering in time and coinciding across stocks.
 The HDI-VaR is scored at its nominal $\alpha$ like any VaR, and its own implied level is reported next to it,
 with a coverage test against that level. What each test checks, and how to read the tables, is in
 [docs/methods/backtesting.md](docs/methods/backtesting.md).

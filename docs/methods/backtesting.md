@@ -73,6 +73,8 @@ i.i.d. Bernoulli(alpha), and the count is Binomial(n, alpha).
   `LR_uc = -2 [ l(alpha) - l(x/n) ]`, `l(p) = x ln p + (n-x) ln(1-p)`, asymptotically chi2(1).
 - It only looks at the count, not the timing. Two methods can have identical counts, one with isolated
   violations and the other with a crisis cluster.
+- It assumes independent violations, so clustering alone makes it reject. See "Intervals for the violation
+  rate when violations are dependent" for what it does and does not test.
 - Zero or all violations are handled with the convention `0 ln 0 = 0` (no NaN). Example: x = 0 gives
   `LR = -2 n ln(1-alpha)`.
 - **Power at 1% with about 9,000 days.** Expected violations are 90, with standard deviation about 9.5.
@@ -102,6 +104,132 @@ i.i.d. Bernoulli(alpha), and the count is Binomial(n, alpha).
   with no observations contribute nothing.
 - This only sees dependence at lag 1. Clusters that come in on a weekly scale are partly picked up,
   but it is not a general independence test.
+
+## Intervals for the violation rate when violations are dependent
+The tables give two 95% intervals for the violation rate: the Wilson interval (`rate_ci_low`, `rate_ci_high`)
+and a block-bootstrap interval (`rate_bb_low`, `rate_bb_high`). They answer different questions, and on
+this data they differ by a factor of several. This section explains why.
+
+### What the Wilson interval assumes
+The Wilson interval inverts the binomial score test: it assumes the count `V = sum_t I_t` is Binomial(n, p),
+so that `Var(V / n) = p (1 - p) / n`. In general
+
+    Var(V) = sum_t Var(I_t) + 2 sum_{s < t} Cov(I_s, I_t),
+
+and for a stationary sequence with autocorrelations `rho_k`, `Var(V) / n -> p (1 - p) (1 + 2 sum_k rho_k)`,
+the long-run variance. Positive correlations inflate it, and the binomial variance is then too small.
+
+When is the binomial right? Under the null of a correct conditional alpha-quantile, the violations of one
+symbol are i.i.d. Bernoulli(alpha) (see the Setup section). So per symbol, Wilson and Kupiec are valid
+*tests of that null*. Two things break the binomial:
+
+1. **Across symbols.** Even if every symbol's forecast is a correct conditional quantile, two symbols'
+   violations on the same day are dependent: a market crash breaches many at once, so
+   `P(I_{s,t} = 1, I_{u,t} = 1) != alpha^2`. The null says nothing about independence across symbols. The
+   pooled Wilson interval and pooled Kupiec test, which treat all symbol-days as independent, are therefore
+   too narrow even when every forecast is correct.
+2. **Over time.** A method that is not a correct conditional quantile has clustered violations: it reacts
+   slowly to a change in volatility, so violations come in runs. Christoffersen rejects independence for
+   every method in this project. For such a method, the Wilson interval is not a valid interval for its
+   long-run rate `p = E[I_t]`.
+
+So there are two questions:
+
+- **(A) Is this forecast a correct conditional alpha-quantile?** Kupiec and Christoffersen, per symbol, are the
+  right tools. A Kupiec rejection can come from a wrong rate *or* from clustering alone, because clustering
+  makes the count more dispersed than the binomial.
+- **(B) Is its long-run violation rate alpha, whatever the timing?** This needs an interval that allows
+  for dependence. For pooled rows only this kind of interval is valid.
+
+The Wilson columns answer (A); the bootstrap columns answer (B).
+
+### The block bootstrap
+For each date t, let `x_t` be the number of violations that day and `n_t` the number of forecasts
+(`n_t = 1` for a single symbol, the number of symbols present for a pooled row). The rate is
+`sum x_t / sum n_t`.
+
+- **Circular block bootstrap** (Politis and Romano 1992). Draw `ceil(T / b)` start dates uniformly, take `b`
+  consecutive dates from each (wrapping around the end of the sample), and recompute the rate. Repeat 2,000
+  times, and take the 2.5% and 97.5% percentiles.
+- **Resampling whole dates** keeps the dependence across symbols, of any form, because the 20 symbols of one
+  day always travel together. **Resampling blocks** keeps the dependence over time up to about lag `b`.
+  Dependence beyond the block length is lost, which makes the interval too narrow.
+- With `b = 1`, only the cross-sectional dependence is kept. Comparing intervals with `b = 1` and the full
+  block length separates the two effects.
+- **Block length.** `b` is chosen automatically for each row by the rule of Politis and White (2004), with
+  the correction of Patton, Politis and White (2009). The rule minimises the mean squared error of the
+  bootstrap variance:
+
+      b = (2 G^2 / D)^(1/3) n^(1/3),   G = sum_k lambda(k/M) |k| R(k),   D = (4/3) (sum_k lambda(k/M) R(k))^2
+
+  Here R is the sample autocovariance of the linearised series `x_t - rate * n_t`, and lambda a flat-top
+  kernel with a data-driven bandwidth M. `G` grows when the autocovariances decay slowly, and the sum in `D`
+  is the long-run variance. The chosen length is in the `bb_block` column. It is capped at
+  `min(3 sqrt(T), T / 3)`.
+- The bootstrap is seeded (seed 0), so the tables are reproducible.
+
+### How well each interval covers: a simulation
+The script `docs/methods/sims/bootstrap_coverage.py` builds a case where the true rate is known. A calm and a
+turbulent volatility regime (sigma 1 and 2.5) alternate as a Markov chain shared by all symbols. Shocks are
+normal, with correlation 0.4 across symbols. The forecast is the constant 5% quantile of the stationary
+return distribution, so the violation probability is exactly 5% on every day for every symbol. But
+violations cluster in the turbulent regime and coincide across symbols. T = 10,000 days and 600
+replications, so the Monte Carlo standard error of a 95% coverage is 0.9 points.
+
+Regimes with mean durations of 100 days (calm) and 30 days (turbulent):
+
+| setting | interval | coverage of 5% | mean half-width (pts) |
+|---|---|---|---|
+| 1 symbol | Wilson | 57.0% | 0.43 |
+| 1 symbol | bootstrap, block 1 | 57.3% | 0.43 |
+| 1 symbol | bootstrap, block 20 | 78.3% | 0.67 |
+| 1 symbol | bootstrap, automatic block (median 122) | 91.3% | 0.92 |
+| 20 symbols | Wilson | 14.7% | 0.10 |
+| 20 symbols | bootstrap, block 1 | 39.0% | 0.24 |
+| 20 symbols | bootstrap, block 20 | 76.5% | 0.57 |
+| 20 symbols | bootstrap, automatic block (median 167) | 94.3% | 0.88 |
+
+Regimes with mean durations of 500 and 150 days:
+
+| setting | interval | coverage of 5% | mean half-width (pts) |
+|---|---|---|---|
+| 1 symbol | Wilson | 32.7% | 0.43 |
+| 1 symbol | bootstrap, block 1 | 32.7% | 0.42 |
+| 1 symbol | bootstrap, block 20 | 49.2% | 0.72 |
+| 1 symbol | bootstrap, automatic block (median 252) | 84.8% | 1.60 |
+| 20 symbols | Wilson | 6.3% | 0.10 |
+| 20 symbols | bootstrap, block 1 | 16.7% | 0.24 |
+| 20 symbols | bootstrap, block 20 | 44.0% | 0.63 |
+| 20 symbols | bootstrap, automatic block (median 262) | 86.2% | 1.59 |
+
+What this shows:
+
+- **Wilson fails badly** for a rate that is exactly right: it covers 5% in 6% to 57% of the samples instead
+  of 95%. Equivalently, Kupiec rejects the right rate most of the time. Pooling makes this worse: twenty times
+  more symbol-days narrow the Wilson interval by a factor of about 4.5, while the information grows much
+  less, because the symbols breach together.
+- **Block 1** corrects only the cross-sectional part. It changes nothing for one symbol and helps the pooled
+  rate, but not enough.
+- **Fixed 20-day blocks** are too short for regimes that last months.
+- **The automatic block** comes close to 95% (91% to 94%) when the regimes last weeks to months. With regimes
+  that last more than a year it reaches about 85%: with blocks of about 250 days there are only about 40 blocks
+  in the sample, and the dependence beyond one block is lost. So the bootstrap interval is still somewhat too
+  narrow when the dependence is very persistent. Read it as a lower bound on the uncertainty, not as exact.
+- **On this project's data,** the automatic block lengths are long, often about a year for the pooled rows.
+  The interval widths keep growing with the block length, without levelling off, up to a year. That is the
+  signature of long-range dependence in the violations: a 1000-day window adapts slowly to volatility regimes
+  that last years. The data is closer to the second scenario than to the first, so the bootstrap intervals
+  in the tables are likely still a little narrow. The report gives the numbers.
+
+### Reading the two intervals together
+- `alpha_in_ci` and `alpha_in_bb` both True: no evidence against alpha.
+- `alpha_in_ci` False, `alpha_in_bb` True: the count is off by more than the binomial allows, but not by more
+  than the dependence allows. The long-run rate may well be alpha; the method is not a correct conditional
+  quantile (question A), but its average rate is not shown to be wrong (question B).
+- `alpha_in_bb` False: the long-run rate differs from alpha even after allowing for dependence. This is the
+  strong finding.
+- For pooled rows, use only the bootstrap interval. The pooled Wilson interval and pooled Kupiec are kept
+  as descriptive numbers, for comparison.
 
 ## Scoring rules: pinball loss, Fissler-Ziegel
 Coverage tests answer "is the forecast calibrated?". They cannot rank two calibrated forecasts, and a
@@ -166,6 +294,12 @@ forecast": report the violation rate next to it, and test the pinball difference
   tests would ignore. Note that it weights symbols by their raw loss scale, so high-volatility names
   dominate.
 - Many pairs and alphas are tested; p-values are not adjusted for multiplicity.
+- **Bandwidth.** The `floor(n^(1/3))` lags (about 22 for 11,000 days) assume that the loss differences
+  forget their past within a few weeks. The violations depend on each other over much longer horizons (see
+  "Intervals for the violation rate when violations are dependent"), and the loss differences can too. The
+  Newey-West variance is then too small and the p-values too optimistic, the same way the Wilson interval is
+  too narrow. Before relying on a small DM p-value, check that it survives a much longer bandwidth (a few
+  hundred lags), or a block bootstrap of the mean loss difference.
 
 ## Reading the HDI rows
 The HDI-VaR at level alpha is the lower end of the highest-density region with mass `1 - 2 alpha` (a 5% VaR
@@ -175,8 +309,10 @@ from alpha (it lies in `[0, 2 alpha]`). The author wants to see the actual rate,
 gets the same treatment, and HDI rows get one extra diagnostic.
 
 **Scored at nominal alpha (all methods).**
-- `rate` is the empirical violation rate with its 95% Wilson interval (`rate_ci_low`, `rate_ci_high`);
-  `rate_over_alpha = rate / alpha` shows the ratio directly. `alpha_in_ci` is True if alpha is in the interval.
+- `rate` is the empirical violation rate with its 95% Wilson interval (`rate_ci_low`, `rate_ci_high`) and its
+  95% block-bootstrap interval (`rate_bb_low`, `rate_bb_high`); `rate_over_alpha = rate / alpha` shows the
+  ratio directly. `alpha_in_ci` and `alpha_in_bb` are True if alpha is in the interval. See "Intervals for
+  the violation rate when violations are dependent" for which interval answers which question.
 - Kupiec, Christoffersen and conditional coverage run against the nominal alpha. For an HDI row a rejection
   means "this bound is not an alpha-quantile". That is a finding about the bound, not a bug.
 - Pinball, FZ0 and Diebold-Mariano use only `var` / `es` at nominal alpha. They ask "which forecast is the
@@ -240,8 +376,11 @@ per method and alpha), `dm_pairwise.csv`, `manifest.json`. Forecasts: `reports/f
 | `n` | number of forecast days |
 | `violations` | number of days with `r_t < -VaR_t` |
 | `rate` | `violations / n` |
-| `rate_ci_low`, `rate_ci_high` | 95% Wilson interval for the rate |
+| `rate_ci_low`, `rate_ci_high` | 95% Wilson interval for the rate (assumes independent violations) |
 | `alpha_in_ci` | alpha inside that interval |
+| `rate_bb_low`, `rate_bb_high` | 95% circular block-bootstrap interval for the rate (resamples blocks of dates; allows dependence over time and across symbols) |
+| `alpha_in_bb` | alpha inside the bootstrap interval |
+| `bb_block` | block length in days chosen by the Politis-White rule; 0 where the interval was not computed |
 | `rate_over_alpha` | `rate / alpha` |
 | `kupiec_lr`, `kupiec_p` | Kupiec LR_uc and chi2(1) p-value, against nominal alpha |
 | `ind_lr`, `ind_p` | Christoffersen independence LR and chi2(1) p-value |
@@ -259,7 +398,9 @@ per method and alpha), `dm_pairwise.csv`, `manifest.json`. Forecasts: `reports/f
 Pooled rows sum `n`, `violations` and the transition counts across symbols and weight mean losses by `n`.
 Pooled level columns: `level_mean` weighted by `n`, expected counts and variances summed, `level_p` from
 the convolution of the per-symbol distributions. The pooled tests treat symbols as independent; cross-sectional correlation (common crashes) makes them
-reject too often, so treat pooled p-values as descriptive.
+reject too often, so treat pooled p-values as descriptive. The pooled bootstrap interval is the exception:
+it resamples whole dates, with all symbols together, and needs the forecasts and returns
+(`pooled_table(table, forecasts, returns)`; without them its columns are empty).
 
 ### `dm_pairwise.csv`
 | column | meaning |
@@ -275,4 +416,6 @@ reject too often, so treat pooled p-values as descriptive.
 ### `manifest.json`
 Run time (UTC), git commit and dirty flag, data repo and pinned revision, first/last return dates,
 config (window, alphas, seed, refit period, date range), symbols, per-method class and hyperparameters,
-timings per (symbol, method) in seconds.
+timings per (symbol, method) in seconds. The `tables` entry records when the tables were computed and from
+which commit. It differs from the top-level commit after `python -m tailrisk.run --tables-only`, which
+recomputes the tables from the saved forecasts without refitting.

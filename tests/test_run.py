@@ -70,6 +70,24 @@ def test_end_to_end_with_test_double(tmp_path):
     assert res["dm"]["dm_stat"].notna().all()
 
 
+@needs_data
+def test_tables_only_rebuilds_identical_tables(tmp_path):
+    models = {"double": DoubleQuantile(), "hdi_double": DoubleQuantile(scale=0.8)}
+    run.main(["--symbols", SYMBOL, "--reports-dir", str(tmp_path), "--window", "250",
+              "--start", "2015-01-01", "--end", "2019-12-31"], models=models)
+    bt = tmp_path / "backtest"
+    before = {f: (bt / f).read_bytes() for f in ("by_symbol.csv", "pooled.csv", "dm_pairwise.csv")}
+    forecast_manifest = json.loads((bt / "manifest.json").read_text())
+    (bt / "pooled.csv").write_text("stale")
+    res = run.main(["--tables-only", "--reports-dir", str(tmp_path)])
+    for f, content in before.items():
+        assert (bt / f).read_bytes() == content, f
+    m = json.loads((bt / "manifest.json").read_text())
+    assert {k: v for k, v in m.items() if k != "tables"} ==         {k: v for k, v in forecast_manifest.items() if k != "tables"}
+    assert set(m["tables"]) == {"created_utc", "git_commit", "git_dirty"}
+    assert res["pooled"]["rate_bb_low"].notna().all()
+
+
 def test_unimportable_methods_are_skipped_with_warning():
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")

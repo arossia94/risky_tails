@@ -13,7 +13,8 @@ Compare one-day-ahead risk from:
 4. **Quantile CNN**: Petneházi, [arXiv:1908.07978](https://arxiv.org/abs/1908.07978)
 
 Evaluation: rolling out-of-sample forecasts scored with Kupiec, Christoffersen, pinball loss,
-Diebold-Mariano and the Fissler-Ziegel loss.
+Diebold-Mariano and the Fissler-Ziegel loss. Violation rates get a Wilson and a circular block-bootstrap
+interval (Politis-White block length), side by side (2026-12-09).
 
 Deliverables: the `tailrisk` package, a report in `.md`, `.tex` and `.pdf` built from one source, and a
 self-explanatory dashboard notebook (`notebooks/overview.ipynb`).

@@ -1,9 +1,12 @@
 """CLI: data -> engine -> forecasts -> backtest tables.
 
     python -m tailrisk.run [--methods historical gaussian ...] [--symbols IBM QQQ ...] [--n-jobs 6]
+    python -m tailrisk.run --tables-only
 
 Writes ``reports/forecasts/<symbol>/<method>.parquet`` (via the engine) and
-``reports/backtest/{by_symbol,pooled,dm_pairwise}.csv`` plus ``manifest.json``.
+``reports/backtest/{by_symbol,pooled,dm_pairwise}.csv`` plus ``manifest.json``. ``--tables-only``
+recomputes the tables from the forecasts of the last run, without refitting (after a change to the
+backtest code).
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from typing import Mapping
 import pandas as pd
 
 from . import backtest, config, data, methods
-from .engine import EngineConfig, RiskModel, run_many
+from .engine import EngineConfig, RiskModel, run_many, unflatten
 
 
 def _git(*args: str) -> str | None:
@@ -99,12 +102,7 @@ def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path |
                 timings[f"{symbol}/{name}"] = round(time.perf_counter() - t0, 3)
     wall = round(time.perf_counter() - t_start, 3)
 
-    by_symbol = backtest.backtest_table(returns, forecasts, hdi_methods)
-    pooled = backtest.pooled_table(by_symbol, forecasts)
-    dm = backtest.dm_table(returns, forecasts)
-    by_symbol.to_csv(bt_dir / "by_symbol.csv", index=False)
-    pooled.to_csv(bt_dir / "pooled.csv", index=False)
-    dm.to_csv(bt_dir / "dm_pairwise.csv", index=False)
+    tables = _write_tables(returns, forecasts, hdi_methods, bt_dir)
 
     manifest = {
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -122,9 +120,49 @@ def run(models: Mapping[str, RiskModel], symbols: list[str], reports_dir: Path |
                     for n, m in models.items()},
         "timings_seconds": timings,
         "total_seconds": wall,
+        "tables": {"created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                   "git_commit": git_commit, "git_dirty": git_dirty},
     }
     (bt_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
-    return {"by_symbol": by_symbol, "pooled": pooled, "dm": dm, "manifest": manifest}
+    return {**tables, "manifest": manifest}
+
+
+def _write_tables(returns, forecasts, hdi_methods, bt_dir: Path) -> dict[str, pd.DataFrame]:
+    by_symbol = backtest.backtest_table(returns, forecasts, hdi_methods)
+    pooled = backtest.pooled_table(by_symbol, forecasts, returns)
+    dm = backtest.dm_table(returns, forecasts)
+    by_symbol.to_csv(bt_dir / "by_symbol.csv", index=False)
+    pooled.to_csv(bt_dir / "pooled.csv", index=False)
+    dm.to_csv(bt_dir / "dm_pairwise.csv", index=False)
+    return {"by_symbol": by_symbol, "pooled": pooled, "dm": dm}
+
+
+def rebuild_tables(reports_dir: Path | None = None) -> dict:
+    """Recompute the backtest tables from the forecasts of the last run, without refitting.
+
+    Symbols, methods, HDI methods and dates come from ``backtest/manifest.json``. The manifest keeps
+    the commit of the forecast run and gets a ``tables`` entry with the commit of the backtest code.
+    Its dirty flag ignores ``backtest/`` itself: those files are this function's outputs, so they
+    differ from the last commit whenever the tables change.
+    """
+    reports_dir = Path(reports_dir) if reports_dir is not None else data.REPORTS_DIR
+    bt_dir = reports_dir / "backtest"
+    status = ["status", "--porcelain", "--untracked-files=all"]
+    try:
+        status += ["--", ".", f":(exclude){bt_dir.resolve().relative_to(data.ROOT).as_posix()}"]
+    except ValueError:  # reports outside the repository
+        pass
+    git_commit, git_dirty = _git("rev-parse", "HEAD"), bool(_git(*status))
+    manifest = json.loads((bt_dir / "manifest.json").read_text(encoding="utf8"))
+    symbols, names = manifest["symbols"], list(manifest["methods"])
+    returns = load_returns(symbols, manifest["config"]["start"], manifest["config"]["end"])
+    forecasts = {(s, m): unflatten(pd.read_parquet(reports_dir / "forecasts" / s / f"{m}.parquet"))
+                 for s in symbols for m in names}
+    tables = _write_tables(returns, forecasts, manifest["hdi_methods"], bt_dir)
+    manifest["tables"] = {"created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                          "git_commit": git_commit, "git_dirty": git_dirty}
+    (bt_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
+    return {**tables, "manifest": manifest}
 
 
 def main(argv: list[str] | None = None, models: Mapping[str, RiskModel] | None = None) -> dict:
@@ -138,7 +176,11 @@ def main(argv: list[str] | None = None, models: Mapping[str, RiskModel] | None =
     p.add_argument("--end", default=None, help="last return date (default config.END)")
     p.add_argument("--n-jobs", type=int, default=1,
                    help="worker processes for the forecasts (default 1; results are identical)")
+    p.add_argument("--tables-only", action="store_true",
+                   help="recompute the tables from the last run's forecasts (other options ignored)")
     args = p.parse_args(argv)
+    if args.tables_only:
+        return rebuild_tables(args.reports_dir)
     if models is None:
         names = args.methods if args.methods is not None else methods.available()
         models = instantiate(names, strict=args.methods is not None)
