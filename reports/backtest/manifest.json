@@ -1,7 +1,7 @@
 {
-  "created_utc": "2026-12-05T22:47:54+00:00",
-  "git_commit": "d7cc63d8ea40885cc029ef840f69824f6737b099",
-  "git_dirty": true,
+  "created_utc": "2026-12-08T22:29:29+00:00",
+  "git_commit": "3d2151a9cea7da731fa9697dc47fdb928af0900a",
+  "git_dirty": false,
   "data": {
     "repo": "Traders-Lab/TroveLedger",
     "revision": "43318d304e0bced69607e194bf7b3ecf529626f9",
@@ -117,6 +117,20 @@
         "lookback": null
       }
     },
+    "kde_quantile": {
+      "class": "KDEQuantile",
+      "hyperparameters": {
+        "bandwidth": "silverman",
+        "batch": 256,
+        "measures": [
+          "var",
+          "es"
+        ],
+        "refit_every": 1,
+        "train_window": null,
+        "lookback": null
+      }
+    },
     "qcnn": {
       "class": "QuantileCNN",
       "hyperparameters": {
@@ -179,5 +193,10 @@
     }
   },
   "timings_seconds": {},
-  "total_seconds": 8473.752
+  "total_seconds": 5269.178,
+  "tables": {
+    "created_utc": "2026-12-09T19:37:57+00:00",
+    "git_commit": "7fe478eb3f79e755824edb523b1e5847b96e584d",
+    "git_dirty": false
+  }
 }
