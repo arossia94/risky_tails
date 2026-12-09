@@ -1,0 +1,87 @@
+{
+  "created_utc": "2026-12-08T23:35:47+00:00",
+  "git_commit": "3d2151a9cea7da731fa9697dc47fdb928af0900a",
+  "git_dirty": true,
+  "data": {
+    "repo": "Traders-Lab/TroveLedger",
+    "revision": "43318d304e0bced69607e194bf7b3ecf529626f9",
+    "first_return_date": "1980-01-02",
+    "last_return_date": "2026-11-13"
+  },
+  "config": {
+    "window": 1000,
+    "alphas": [
+      0.01,
+      0.025,
+      0.05
+    ],
+    "seed": 20261123,
+    "refit_every": null,
+    "use_fast_path": true,
+    "start": "1980-01-01",
+    "end": "2026-11-13",
+    "n_jobs": 6
+  },
+  "symbols": [
+    "IBM",
+    "TXN",
+    "GE",
+    "BA",
+    "CAT",
+    "JNJ",
+    "MRK",
+    "KO",
+    "PG",
+    "MO",
+    "MCD",
+    "DIS",
+    "AXP",
+    "HAL",
+    "QQQ",
+    "SIE.DE",
+    "ALV.DE",
+    "DBK.DE",
+    "BAS.DE",
+    "SAP.DE"
+  ],
+  "hdi_methods": [],
+  "methods": {
+    "qcnn": {
+      "class": "QuantileCNN",
+      "hyperparameters": {
+        "alphas": [
+          0.01,
+          0.025,
+          0.05
+        ],
+        "lookback": 128,
+        "train_window": 2500,
+        "refit_every": 250,
+        "n_layers": 6,
+        "channels": 8,
+        "kernel_size": 2,
+        "batch_size": 128,
+        "max_epochs": 128,
+        "lr": 1.0,
+        "rho": 0.95,
+        "eps": 1e-07,
+        "val_frac": 0.2,
+        "patience": 16,
+        "init_quantile_bias": true,
+        "device": "cpu",
+        "dtype": "torch.float32",
+        "num_threads": 1,
+        "measures": [
+          "var"
+        ]
+      }
+    }
+  },
+  "timings_seconds": {},
+  "total_seconds": 3955.678,
+  "tables": {
+    "created_utc": "2026-12-09T19:38:16+00:00",
+    "git_commit": "59f31f0385bca8aad2a4e48f0893d8437d8791d9",
+    "git_dirty": false
+  }
+}
