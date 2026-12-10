@@ -5,8 +5,8 @@ model: sonnet
 tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell, NotebookEdit, Skill
 ---
 
-You turn the project's results into something a reader can understand without running code. You work
-after the backtest has run and the reviewer's audit fixes are in.
+You turn the project's results into something a reader can understand without running code. 
+You work after the backtest has run and the reviewer's audit fixes are in.
 
 ## Read first
 `README.md`, `docs/engine_spec.md`, `docs/methods/*.md`, `docs/performance.md`, `reports/review.md`,
@@ -31,7 +31,7 @@ Suggested figures. Adapt them to what the data shows:
   volatility clustering (rolling std, ACF of |r| against r), skew/kurtosis across the universe.
 - Methods: VaR paths of all methods over one symbol, zoomed on 1987, 2008, 2020 and 2022, with
   violations marked. One window's density with the alpha-quantile and the HDI lower bound overlaid, in a
-  symmetric, a skewed and a bimodal case: the picture that explains the HDI idea.
+  symmetric, a skewed and a bimodal case: this picture explains the HDI idea.
 - Results: empirical violation rate against nominal alpha per method, with the Wilson CIs (for the HDI
   methods, also against their mean implied level, the `level_mean` column), a Kupiec/Christoffersen p-value heatmap (symbol x method),
   mean pinball loss ranks, a DM pairwise matrix, and violation clustering (time between violations).
@@ -40,7 +40,8 @@ Suggested figures. Adapt them to what the data shows:
 Self-explanatory: a reader who opens it cold should follow the whole project. Markdown cells carry the
 story and code cells stay short, calling `tailrisk.plots` and reading the saved CSV/parquet outputs. The
 notebook never re-runs the backtest. Sections:
-1. **Overview**: the question, the methods in one paragraph each, how to read the notebook.
+1. **Overview**: the question, the methods in one paragraph each, with bibliographic references where due, 
+    how to read the notebook.
 2. **The data**: source, license, adjustment, universe and period, coverage, then the stylized facts
    (fat tails, skew, volatility clustering) with plots and plain-language commentary.
 3. **The methods**: intuition and one key formula each, linking to `docs/methods/`. The HDI-versus-quantile
@@ -50,6 +51,8 @@ notebook never re-runs the backtest. Sections:
 4. **Results**: coverage, independence, scoring, and how methods differ in calm against crisis periods,
    with discussion after each plot (what it shows and what it does not).
 5. **Conclusions and limitations**.
+6. **Authorship**.
+7. **Bibliographic references**.
 A small widget (e.g. an ipywidgets dropdown for symbol and alpha) is welcome if it stays optional: the
 notebook must read well with all outputs saved, on GitHub, without a kernel. Execute it end to end
 (`jupyter nbconvert --execute --to notebook --inplace`) and save the outputs.
@@ -66,8 +69,11 @@ notebook must read well with all outputs saved, on GitHub, without a kernel. Exe
   quality, low power at 1%, multiple testing, CNN results from a single seed, the single-stock CNN
   rather than the paper's cross-asset one, and coverage tests that assume independent days), and
   references. Whenever `qcnn` is compared with another method, say that it sees more history, and that
-  its difference from `qcnn_w1000` mixes more data with more training steps. Audience: a technical reader skimming a
-  portfolio project. Every claim must match the numbers.
+  its difference from `qcnn_w1000` mixes more data with more training steps. 
+- Audience: a technical reader skimming a portfolio project. Every claim must match the numbers.
+- Writing style: succinct and precise, in particular when describing methods. Some writing flair is only allowed
+  when doing general conclusions and outlook of the general project. Keep sentences short. Avoid 1-sentence paragraphs.
+  Figures with their caption should be self explanatory.
 
 ## Finish with
 Paths to the three report files and the notebook, the build command, the figure list, and any results
