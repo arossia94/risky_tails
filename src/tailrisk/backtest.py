@@ -321,6 +321,37 @@ def diebold_mariano(loss_a: pd.Series, loss_b: pd.Series, lags: int | None = Non
     return (mean, float(stat), float(2 * stats.norm.sf(abs(stat))))
 
 
+EWC_TERMS = 16
+
+
+def ewc_test(loss_a: pd.Series, loss_b: pd.Series, n_terms: int = EWC_TERMS) -> tuple[float, float, float]:
+    """Equal-loss test on ``d_t = L_a,t - L_b,t`` with an equal-weighted cosine (EWC) long-run variance.
+
+    ``Lambda_j = sqrt(2/n) sum_t cos(pi j (t + 1/2) / n) d_t`` for ``j = 1..B`` are the projections of d on
+    the B lowest-frequency cosines; ``Omega = mean_j Lambda_j^2`` estimates the long-run variance, and
+    ``t = sqrt(n) mean(d) / sqrt(Omega)`` follows a Student t with B degrees of freedom under the null
+    (fixed-smoothing asymptotics: Mueller 2004, Lazarus, Lewis, Stock and Watson 2018; for forecast
+    comparisons, Coroneo and Iacone 2020). Using only the lowest frequencies makes it robust to strong,
+    long-lasting dependence, at some cost in power. ``B = 16`` was chosen by simulation calibrated to
+    this project's loss differences (docs/methods/backtesting.md). Same sign and return convention as
+    ``diebold_mariano``: ``(mean_diff, statistic, two-sided p-value)``.
+    """
+    d = (loss_a - loss_b).dropna().to_numpy()
+    n = len(d)
+    if n < 2 * n_terms:
+        return (np.nan, np.nan, np.nan)
+    mean = float(d.mean())
+    t = (np.arange(n) + 0.5) / n
+    lam = np.sqrt(2.0 / n) * (np.cos(np.pi * np.arange(1, n_terms + 1)[:, None] * t[None, :]) @ (d - mean))
+    omega = float(np.mean(lam ** 2))
+    if omega <= 1e-300:
+        if abs(mean) <= 1e-15:
+            return (mean, 0.0, 1.0)
+        return (mean, np.sign(mean) * np.inf, 0.0)
+    stat = mean * np.sqrt(n) / np.sqrt(omega)
+    return (mean, float(stat), float(2 * stats.t.sf(abs(stat), n_terms)))
+
+
 # ----------------------------------------------------------------------------------------------
 # Tables
 # ----------------------------------------------------------------------------------------------
@@ -445,7 +476,8 @@ def pooled_table(table: pd.DataFrame,
     return pd.DataFrame(rows, columns=TABLE_COLUMNS)
 
 
-DM_COLUMNS = ["symbol", "alpha", "loss", "method_a", "method_b", "n", "mean_diff", "dm_stat", "dm_p"]
+DM_COLUMNS = ["symbol", "alpha", "loss", "method_a", "method_b", "n", "mean_diff", "dm_stat", "dm_p",
+              "ewc_stat", "ewc_p"]
 
 
 def dm_table(returns_by_symbol: Mapping[str, pd.Series],
@@ -453,7 +485,9 @@ def dm_table(returns_by_symbol: Mapping[str, pd.Series],
     """Pairwise Diebold-Mariano on pinball loss, per (symbol, alpha), plus a ``POOLED`` view.
 
     ``POOLED`` applies the DM test to the cross-sectional mean (over symbols available that day) of
-    the daily loss differences. Positive ``dm_stat``: ``method_a`` has the larger loss.
+    the daily loss differences. Positive ``dm_stat``: ``method_a`` has the larger loss. Each row has
+    two versions of the test on the same differences: Newey-West (``dm_stat``, ``dm_p``) and the
+    equal-weighted cosine variance (``ewc_stat``, ``ewc_p``), which is robust to long-lasting dependence.
     """
     methods = sorted({m for _, m in forecasts})
     symbols = sorted({s for s, _ in forecasts})
@@ -472,9 +506,12 @@ def dm_table(returns_by_symbol: Mapping[str, pd.Series],
                         d = (losses[(s, ma, a)] - losses[(s, mb, a)]).dropna()
                         diffs[s] = d
                         mean, stat, p = diebold_mariano(losses[(s, ma, a)], losses[(s, mb, a)], lags)
-                        rows.append([s, a, "pinball", ma, mb, len(d), mean, stat, p])
+                        _, e_stat, e_p = ewc_test(losses[(s, ma, a)], losses[(s, mb, a)])
+                        rows.append([s, a, "pinball", ma, mb, len(d), mean, stat, p, e_stat, e_p])
                 if diffs:
                     avg = pd.DataFrame(diffs).mean(axis=1).dropna().sort_index()
-                    mean, stat, p = diebold_mariano(avg, pd.Series(0.0, index=avg.index), lags)
-                    rows.append(["POOLED", a, "pinball", ma, mb, len(avg), mean, stat, p])
+                    zero = pd.Series(0.0, index=avg.index)
+                    mean, stat, p = diebold_mariano(avg, zero, lags)
+                    _, e_stat, e_p = ewc_test(avg, zero)
+                    rows.append(["POOLED", a, "pinball", ma, mb, len(avg), mean, stat, p, e_stat, e_p])
     return pd.DataFrame(rows, columns=DM_COLUMNS)

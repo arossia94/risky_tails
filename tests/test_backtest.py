@@ -258,6 +258,57 @@ def test_dm_hac_matches_hand_computation():
     assert bt.diebold_mariano(s, pd.Series(np.zeros(n)), lags=lags)[1] == pytest.approx(stat)
 
 
+def test_ewc_matches_hand_computation():
+    rng = np.random.default_rng(8)
+    d = rng.standard_normal(40)
+    n, big_b = len(d), 4
+    lam = [np.sqrt(2 / n) * sum(np.cos(np.pi * j * (t + 0.5) / n) * (d[t] - d.mean()) for t in range(n))
+           for j in range(1, big_b + 1)]
+    stat = np.sqrt(n) * d.mean() / np.sqrt(np.mean(np.square(lam)))
+    mean, e_stat, e_p = bt.ewc_test(pd.Series(d), pd.Series(np.zeros(n)), n_terms=big_b)
+    assert mean == pytest.approx(d.mean()) and e_stat == pytest.approx(stat)
+    assert e_p == pytest.approx(2 * stats.t.sf(abs(stat), big_b))
+
+
+def test_ewc_exact_size_for_iid_gaussian():
+    """For i.i.d. normal d the cosine projections are i.i.d. N(0, sigma^2), independent of the mean:
+    the statistic is exactly t with B degrees of freedom."""
+    rng = np.random.default_rng(9)
+    zeros = pd.Series(np.zeros(200))
+    rej = np.mean([bt.ewc_test(pd.Series(rng.standard_normal(200)), zeros)[2] < 0.05 for _ in range(2000)])
+    assert 0.035 < rej < 0.065
+
+
+def test_ewc_holds_size_under_persistence_where_newey_west_does_not():
+    rng = np.random.default_rng(10)
+    n, phi = 3000, 0.98
+    zeros = pd.Series(np.zeros(n))
+    rej_nw, rej_ewc = 0, 0
+    for _ in range(200):
+        e = rng.standard_normal(n)
+        d = np.empty(n)
+        d[0] = e[0] / np.sqrt(1 - phi ** 2)
+        for t in range(1, n):
+            d[t] = phi * d[t - 1] + e[t]
+        rej_nw += bt.diebold_mariano(pd.Series(d), zeros)[2] < 0.05
+        rej_ewc += bt.ewc_test(pd.Series(d), zeros)[2] < 0.05
+    assert rej_nw / 200 > 0.15 and rej_ewc / 200 < 0.12
+
+
+def test_ewc_sign_and_degenerate():
+    rng = np.random.default_rng(3)
+    n, alpha = 5000, 0.05
+    r = pd.Series(rng.standard_normal(n) * 0.01, index=_idx(n))
+    good = pd.Series(-stats.norm.ppf(alpha) * 0.01, index=r.index)
+    la, lb = bt.pinball_loss(r, good * 0.5, alpha), bt.pinball_loss(r, good, alpha)
+    mean, stat, p = bt.ewc_test(la, lb)
+    assert mean > 0 and stat > 3 and p < 0.01
+    assert bt.ewc_test(lb, la)[1] == pytest.approx(-stat)
+    same = pd.Series(np.arange(100.0))
+    assert bt.ewc_test(same, same) == (0.0, 0.0, 1.0)
+    assert np.isnan(bt.ewc_test(same[:10], same[:10] * 0)[2])  # fewer than 2 B days
+
+
 # ---- Tables --------------------------------------------------------------------------------
 
 def _forecasts(n=600, seed=0):
@@ -305,6 +356,7 @@ def test_tables_shape_columns_and_pooling():
     dm = bt.dm_table(rets, fcs)
     assert list(dm.columns) == bt.DM_COLUMNS
     assert set(dm.symbol) == {"S1", "S2", "POOLED"} and len(dm) == 2 * 3 * 1
+    assert dm["ewc_p"].between(0, 1).all() and (np.sign(dm["ewc_stat"]) == np.sign(dm["dm_stat"])).all()
 
 
 def test_no_es_gives_nan_fz0():

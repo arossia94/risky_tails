@@ -294,12 +294,79 @@ forecast": report the violation rate next to it, and test the pinball difference
   tests would ignore. Note that it weights symbols by their raw loss scale, so high-volatility names
   dominate.
 - Many pairs and alphas are tested; p-values are not adjusted for multiplicity.
-- **Bandwidth.** The `floor(n^(1/3))` lags (about 22 for 11,000 days) assume that the loss differences
-  forget their past within a few weeks. The violations depend on each other over much longer horizons (see
-  "Intervals for the violation rate when violations are dependent"), and the loss differences can too. The
-  Newey-West variance is then too small and the p-values too optimistic, the same way the Wilson interval is
-  too narrow. Before relying on a small DM p-value, check that it survives a much longer bandwidth (a few
-  hundred lags), or a block bootstrap of the mean loss difference.
+- Every row has a second version of the test, `ewc_stat` / `ewc_p`, robust to long-lasting dependence. The
+  next subsection explains why it is needed and how to read the two side by side.
+
+### Diebold-Mariano when losses depend on long-lasting regimes
+**The problem.** The Newey-West variance with `floor(n^(1/3))` lags (about 22 for 11,000 days) assumes that
+the loss differences forget their past within a few weeks. They don't. One method is typically better in
+calm periods and the other in turbulent ones, and volatility regimes last months to years, so `d_t`
+inherits that persistence. On this project's pooled pinball differences, the first autocorrelation is
+0.06-0.28, and the first 250 autocorrelations sum to 3.5-17. The variance of the mean is then
+`(1 + 2 sum_k rho_k)` times the i.i.d. one, roughly 8 to 35 times. Twenty-two lags capture only part of
+that, so the standard error is too small and the p-values are too optimistic. It is the same mechanism
+that makes the Wilson interval too narrow.
+
+**The robust version: equal-weighted cosine (EWC).** Project `d` on the B lowest-frequency cosines,
+
+    Lambda_j = sqrt(2/n) sum_t cos(pi j (t + 1/2) / n) d_t,   j = 1..B,
+
+and estimate the long-run variance by `Omega = (1/B) sum_j Lambda_j^2`. The statistic
+`t = sqrt(n) mean(d) / sqrt(Omega)` is compared with a Student t with B degrees of freedom, not with N(0, 1).
+
+- **Why it works.** The long-run variance is the spectral density of `d` at frequency 0. The `Lambda_j` are
+  approximately independent N(0, Omega) for frequencies near 0, so `Omega` is an average of B squared
+  normals: a scaled chi2(B) / B. The t distribution accounts for that estimation noise exactly, instead of
+  pretending the variance is known (fixed-smoothing asymptotics: Mueller 2004; Lazarus, Lewis, Stock and
+  Watson 2018; for forecast comparisons, Coroneo and Iacone 2020). For i.i.d. normal `d` the statistic is
+  exactly t with B degrees of freedom, and the test suite checks this.
+- **Choice of B.** A small B uses only the lowest frequencies. The lowest cosine has a period of 2n, and the
+  B-th one a period of 2n / B; with B = 16 and n = 11,000 that is about 1,400 days, longer than the regimes.
+  That makes the test robust to strong persistence, but it estimates the variance from fewer terms, which
+  costs power. B = 16 was chosen by the simulation below.
+
+**Simulation** (`docs/methods/sims/dm_size.py`). The loss difference is `d_t = mu_{s_t} + sigma_{s_t} eps_t`,
+with a calm/turbulent Markov regime, Student-t noise, and regime means that cancel on average. So
+`E[d] = 0` (the null is true), and A wins in calm periods and loses in turbulent ones. The three settings
+are calibrated to the autocorrelation of the real differences. There are 400 replications, so the Monte
+Carlo standard error is 1.1 points. Rejection rates of the true null at nominal 5%:
+
+| regime durations (calm, turbulent) | rho_1 | sum of 250 rho | NW, 22 lags | NW, 250 lags | block bootstrap | EWC, B = 8 | B = 12 | B = 16 | B = 24 | B = 32 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100, 30 days | 0.08 | 1.7 | 16.2% | 8.5% | 9.5% | 6.5% | 6.5% | 6.8% | 7.8% | 7.5% |
+| 500, 150 days | 0.12 | 11.6 | 48.2% | 12.2% | 11.8% | 7.0% | 6.8% | 7.5% | 8.5% | 8.2% |
+| 250, 80 days | 0.23 | 13.9 | 42.2% | 13.5% | 12.8% | 7.0% | 6.8% | 6.5% | 6.5% | 7.0% |
+
+Power of EWC when `d` is shifted by a constant delta (500/150-day regimes):
+
+| delta | B = 8 | B = 12 | B = 16 | B = 24 | B = 32 |
+|---|---|---|---|---|---|
+| 0.05 | 6% | 6% | 6% | 8% | 10% |
+| 0.10 | 13% | 15% | 18% | 21% | 23% |
+| 0.15 | 30% | 35% | 40% | 46% | 51% |
+
+What this shows:
+
+- **The current DM test rejects a true null 16% to 48% of the time.** In the persistent settings, about half
+  of its "significant" differences would be false.
+- **More lags help, but not enough:** 250 lags still give 8.5-13.5%. The block bootstrap does no better,
+  for two reasons. Its automatic block length (about 250 days) loses the dependence beyond one block. And when
+  the dependence is weak at each lag but long-lasting, the block-length rule sees only small autocorrelations
+  and picks blocks that are far too short.
+- **EWC stays at 6.5-8.5% for every B.** B = 16 keeps the size at or below 7.5% while losing little power
+  against B = 24. Power is modest in all cases: a mean difference has to be large compared with its
+  regime-driven variation to be detected.
+
+**Reading the two columns together.**
+- `dm_p` small and `ewc_p` small: the difference in mean loss is robust to the dependence.
+- `dm_p` small but `ewc_p` not: the evidence rests on treating weeks as independent. Report it as not
+  established.
+- `ewc_p` large does not mean the methods are equal. EWC has low power, and a difference concentrated in a few
+  crisis years is genuinely hard to establish. On these data, a few years often carry most of the total mean
+  difference.
+- A different question can still have a clear answer. "Is A better in a typical year?" is answered by counting
+  the years in which A has the lower mean loss (a sign test across years). The answer can be yes, while the
+  mean difference, dominated by a few crisis years, stays uncertain.
 
 ## Reading the HDI rows
 The HDI-VaR at level alpha is the lower end of the highest-density region with mass `1 - 2 alpha` (a 5% VaR
@@ -411,7 +478,8 @@ it resamples whole dates, with all symbols together, and needs the forecasts and
 | `method_a`, `method_b` | pair, in alphabetical order |
 | `n` | days compared |
 | `mean_diff` | mean of `L_a - L_b` |
-| `dm_stat`, `dm_p` | DM statistic (positive: A worse) and two-sided p-value |
+| `dm_stat`, `dm_p` | DM statistic (positive: A worse) and two-sided p-value, Newey-West variance with `floor(n^(1/3))` lags, N(0, 1) reference |
+| `ewc_stat`, `ewc_p` | the same test with the equal-weighted cosine variance (B = 16) and a t(16) reference; robust to long-lasting dependence |
 
 ### `manifest.json`
 Run time (UTC), git commit and dirty flag, data repo and pinned revision, first/last return dates,

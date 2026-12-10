@@ -14,7 +14,8 @@ Compare one-day-ahead risk from:
 
 Evaluation: rolling out-of-sample forecasts scored with Kupiec, Christoffersen, pinball loss,
 Diebold-Mariano and the Fissler-Ziegel loss. Violation rates get a Wilson and a circular block-bootstrap
-interval (Politis-White block length), side by side (2026-12-09).
+interval (Politis-White block length), side by side (2026-12-09). Diebold-Mariano gets an equal-weighted
+cosine version (B = 16, t reference) next to Newey-West (2026-12-10).
 
 Deliverables: the `tailrisk` package, a report in `.md`, `.tex` and `.pdf` built from one source, and a
 self-explanatory dashboard notebook (`notebooks/overview.ipynb`).
