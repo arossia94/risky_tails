@@ -8,6 +8,7 @@ dependencies = ["numpy", "pandas", "scipy", "datasets", "pyarrow", "matplotlib",
 [project.optional-dependencies]
 dl = ["torch"]
 dev = ["pytest", "jupyter"]
+report = ["pypandoc-binary", "nbconvert", "nbformat"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
