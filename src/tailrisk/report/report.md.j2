@@ -1,0 +1,777 @@
+{% set a1 = 0.01 %}
+{% set a2 = 0.025 %}
+{% set a5 = 0.05 %}
+{% set abstract_text %}
+We compare one-day-ahead lower-tail risk forecasts for daily equity returns: historical simulation, Gaussian
+and Student-t estimates of Value at Risk (VaR) and expected shortfall (ES), the lower end of a
+highest-density interval (HDI) of the predictive distribution, and a quantile convolutional neural network
+(QCNN). The universe is {{ F.n_us }} US large caps, one ETF and {{ F.n_dax }} DAX stocks, from 1980 to
+2026: {{ F.n_pooled|thou }} forecasts per method and level, at 1%, 2.5% and 5%. Forecasts roll over a
+{{ window }}-day window and are scored with Kupiec and Christoffersen tests, pinball and Fissler-Ziegel
+losses and Diebold-Mariano tests, using intervals and variances that allow for long-lasting dependence.
+
+In pooled data the point estimate of the violation rate exceeds the nominal level for every method, except
+{{ F.except_text }}. At 1% the point estimates run from {{ P('hdi_kde', a1, 'rate')|pct }} (HDI KDE) to
+{{ P('qcnn_w1000', a1, 'rate')|pct }} (QCNN, 1000 days). The block-bootstrap interval excludes the nominal
+level only for {{ F.excl_text }}. Violations cluster in all methods: Christoffersen's test rejects independence in
+{{ F.n_rows_tests - F.ind_pass_total }} of {{ F.n_rows_tests }} symbol-method-level cells. The HDI bound of
+the kernel density estimate matches the plain quantile of the same density in coverage
+({{ P('hdi_kde', a5, 'rate')|pct }} against {{ P('kde_quantile', a5, 'rate')|pct }} at 5%) and is slightly
+worse in pinball loss (not significant under EWC), so the data give no support to the hypothesis that it picks up lower-tail modes. The
+QCNN with up to 2500 training days has the lowest pinball loss
+({{ (100 * (P('qcnn', a5, 'pinball') / P('historical', a5, 'pinball') - 1))|num(1) }}% against historical
+simulation at 5%). It sees more history than the other methods, it over-violates, its edge comes from 2007
+to 2012, and no pairwise difference in pinball loss survives a multiplicity adjustment once long-lasting
+dependence is allowed for. That test has low power, so the data cannot separate most of the methods.
+{% endset %}
+{% if MODE == 'pandoc' %}
+---
+title: "Lower-tail risk forecasts for daily equity returns: VaR, expected shortfall, the HDI bound and a quantile CNN"
+author: "Alejo Nahuel Rossia"
+date: "{{ today }}"
+abstract: |
+{{ abstract_text|trim|indent(2, first=True) }}
+---
+{% else %}
+# Lower-tail risk forecasts for daily equity returns: VaR, expected shortfall, the HDI bound and a quantile CNN
+
+Alejo Nahuel Rossia, {{ today }}
+
+## Abstract
+
+{{ abstract_text|trim }}
+{% endif %}
+
+# Introduction
+
+A risk forecast for tomorrow is a statement about the lower tail of tomorrow's return. Value at Risk (VaR)
+is the loss that is exceeded with probability $\alpha$. Expected shortfall (ES) is the average loss when it
+is exceeded. We ask how well six simple estimators and a small neural network forecast VaR, and for the estimators ES, one day ahead,
+on {{ F.n_symbols }} equity series over more than four decades.
+
+The estimators are historical simulation, a Gaussian and a Student-t model, and an HDI bound. The HDI
+bound takes the lower end of the highest-density interval of the predictive return distribution. It is the
+idea under test: the author's hypothesis is that it picks up lower-tail modes that a quantile misses. A
+plain quantile of the same kernel density serves as control. The network is the quantile CNN of
+Petneházi (2019), trained on one stock at a time.
+
+The report has three aims.
+
+- Describe the data and the methods precisely enough to rebuild every number.
+- Judge coverage, independence and loss with tests that stay valid when violations cluster in time and
+  across stocks. Ordinary binomial and Newey-West tools do not.
+- Say plainly where the evidence is thin.
+
+The code, the explainers of each method and the saved forecasts are in the repository. Every number below
+is generated from the saved backtest tables, the stored forecasts or the documents in `docs/`. The
+claims of the text are checked against the same data when the report is built.
+
+# Data
+
+## Source and preparation
+
+The prices come from the TroveLedger dataset (Traders-Lab, Hugging Face; Yahoo Finance via `yfinance`),
+licensed CC BY-NC-SA 4.0. We pin it to revision `{{ revision[:10] }}`. The series are daily closes adjusted
+for splits and dividends. Returns are daily log returns, computed on each symbol's own trading days.
+
+The source forward-fills some exchange holidays: rows with zero volume and a close equal to the previous
+close. They are dropped, because a return of exactly zero on a non-trading day would count as a day without
+a violation. Within the period this removes {{ F.dax_dropped_min }} to {{ F.dax_dropped_max }} rows per DAX
+name and one row each for {{ F.other_dropped.keys()|join(', ') }}. The return across a dropped day is the
+move from the last real close.
+
+{{ ref('universe') }} and {{ tref('universe') }} show the universe: {{ F.n_us }} US large caps from 1980, the
+Nasdaq-100 ETF (QQQ) from 1999, and {{ F.n_dax }} DAX names from 1996 to 1998, all until
+{{ F.last_date }}. The first {{ window }} returns of each symbol are the first estimation window, so
+forecasts start between {{ F.first_forecast }} and {{ F.last_first_forecast }}. All methods are scored on the same dates.
+
+{{ figure('universe', 'Coverage of the universe. Light bars: the first 1000 returns of each symbol, used only as the first estimation window. Dark bars: the scored out-of-sample forecasts. The number at the right is the count of scored days.') }}
+
+{{ table('universe', T.universe_table(D), 'The universe. Scored days are forecast days; volatility is annualised; skew and excess kurtosis are for daily log returns; "Rows dropped" counts forward-filled source rows removed within the period. Data: TroveLedger (CC BY-NC-SA 4.0), derived statistics under the same licence.') }}
+
+## Stylised facts
+
+Three properties of daily returns shape every result below. We show them for IBM, which has the full
+history, and summarise the universe.
+
+**Fat tails.** The histogram on a log scale ({{ ref('distribution') }}) departs from the Gaussian well
+before the tails. A Student-t fit to IBM has {{ F.ibm_nu|num(1) }} degrees of freedom. The QQ plot
+against the Gaussian bends away on both sides. Across the universe the excess kurtosis runs from
+{{ F.kurt_min|num(1) }} ({{ F.kurt_min_symbol }}) to {{ F.kurt_max|num(1) }} ({{ F.kurt_max_symbol }}), with a
+median of {{ F.kurt_median|num(1) }}; the Gaussian value is 0 ({{ ref('moments') }}).
+
+**Skew.** The left tail is longer for {{ F.n_neg_skew }} of {{ F.n_symbols }} symbols (skewness below
+$-0.1$). The most skewed is {{ F.skew_min_symbol }}, with {{ F.skew_min|num(1) }}. Only {{ F.n_skew_pos }}
+symbols lean right, both DAX names. A symmetric model cannot represent this, and the HDI bound reads it
+(see the Methods section). With such heavy tails, sample skewness rests on single days: without its worst day
+({{ F.skew_worst_date }}), the skewness of {{ F.skew_min_symbol }} is {{ F.skew_without_worst|num(1) }}.
+
+**Volatility clustering.** Returns are almost uncorrelated: the largest autocorrelation of IBM returns over
+60 lags is {{ F.ibm_acf_r_maxabs|num(3) }}, against a 95% band of ±{{ F.ibm_acf_band|num(3) }}. Absolute
+returns are strongly autocorrelated: {{ F.ibm_acf_abs_1|num(2) }} at lag 1 and {{ F.ibm_acf_abs_60|num(2) }}
+at lag 60 ({{ ref('volatility') }}). {% if F.n_abs_acf_sig == F.n_symbols %}All {{ F.n_symbols }}{% else %}{{ F.n_abs_acf_sig }} of {{ F.n_symbols }}{% endif %} symbols have a
+significantly positive lag-1 autocorrelation of $|r_t|$. Calm and turbulent regimes persist. A rolling
+window that treats its returns as exchangeable cannot follow them, and this explains most of the
+results that follow.
+
+{{ figure('price', 'IBM adjusted close (log scale, top) and daily log returns (bottom). Shaded bands are the four windows examined in the VaR paths figure. The two worst log returns are ' ~ (100 * F.ibm_min)|num(0) ~ '% on ' ~ F.ibm_min_date|string ~ ' and ' ~ (100 * F.ibm_1987)|num(0) ~ '% in the crash of 19 October 1987.') }}
+
+{{ figure('distribution', 'IBM daily returns. (a) Histogram on a log scale against the Gaussian and a Student-t fitted by maximum likelihood. (b) QQ plot against the Gaussian fit. (c) QQ plot against the t fit. Tails far heavier than Gaussian; the t fits the body and most of the tails.') }}
+
+{{ figure('volatility', 'IBM volatility clustering. (a) 21-day rolling volatility, annualised. (b) Autocorrelation of returns (grey) and of absolute returns (blue) up to 60 lags; the grey band is the 95% interval for white noise.') }}
+
+{{ figure('moments', 'Skewness (a) and excess kurtosis (b) of the daily returns of each symbol, over the full period. The Gaussian reference is 0 in both panels.') }}
+
+# Methods
+
+## Notation
+
+Let $r_t$ be the daily log return and $\mathcal{F}_{t-1}$ the information before day $t$. For a level
+$\alpha \in \{1\%, 2.5\%, 5\%\}$ the forecasts are positive losses:
+
+$$
+\mathrm{VaR}_t(\alpha) = -q_t(\alpha),\qquad
+\mathrm{ES}_t(\alpha) = -\mathbb{E}\left[ r_t \mid r_t \le q_t(\alpha), \mathcal{F}_{t-1} \right],
+$$
+
+where $q_t(\alpha)$ is the $\alpha$-quantile of $r_t$ given $\mathcal{F}_{t-1}$. A *violation* on day $t$
+is $r_t < -\mathrm{VaR}_t(\alpha)$. Every method uses only returns before $t$: the last {{ window }}, except `qcnn`, which trains on up to
+2500 days. No method sees the full series, which rules out look-ahead by construction.
+
+## Classical estimators
+
+All three treat the window as an i.i.d. sample from the law of tomorrow's return.
+
+**Historical simulation.** $\widehat{q}$ is the empirical $\alpha$-quantile of the window (linear
+interpolation), and ES is the mean of the window returns at or below it. It cannot forecast a loss larger
+than the worst one in the window.
+
+**Gaussian.** With sample mean $\mu$, standard deviation $\sigma$ and $z_\alpha = \Phi^{-1}(\alpha)$,
+
+$$
+\mathrm{VaR}_\alpha = -(\mu + \sigma z_\alpha),\qquad
+\mathrm{ES}_\alpha = -\mu + \sigma\,\frac{\varphi(z_\alpha)}{\alpha}.
+$$
+
+**Student-t.** The return is $\mu + s\,T_\nu$ with $T_\nu$ a standard t variable. The parameters
+$(\mu, s, \nu)$ come from maximum likelihood on the window, with $\nu \in [2.05, 100]$. With $t_\alpha$ the
+$\alpha$-quantile of $T_\nu$ and $g_\nu$ its density,
+
+$$
+\mathrm{VaR}_\alpha = -(\mu + s\,t_\alpha),\qquad
+\mathrm{ES}_\alpha = -\mu + s\,\frac{g_\nu(t_\alpha)}{\alpha}\,\frac{\nu + t_\alpha^2}{\nu - 1}.
+$$
+
+The Student-t refits every 5 days, the others daily.
+
+## The HDI bound
+
+The highest-density region (HDR) of mass $m$ of a density $f$ is $R_m = \{x : f(x) \ge c_m\}$, with $c_m$
+chosen so that $R_m$ holds mass $m$. It is the shortest set with that mass. For a unimodal density it is an
+interval, the HDI $[L, U]$, with $f(L) = f(U)$. We define
+
+$$
+\text{HDI-VaR}(\alpha) = -\inf R_{1 - 2\alpha}\,,
+$$
+
+the lower end of the HDR of mass $1 - 2\alpha$ of the predictive density. A 5% VaR is thus compared with the
+90% HDI. The region leaves out mass $2\alpha$, and the part below the bound is a share of it.
+
+- For a **symmetric unimodal** density the lower end is exactly the $\alpha$-quantile: the HDI-VaR equals
+  the VaR.
+- For a density with a **longer left tail** the lower end sits above the $\alpha$-quantile: the HDI-VaR is
+  smaller, and the mass below the bound lies in $(\alpha, 2\alpha]$.
+- For a density with a small **separate mode** in the lower tail the region can include the mode. The bound
+  then jumps to the mode's lower edge, below the quantile ({{ ref('hdi_cases') }}).
+
+The mass below the bound, $p_t = \widehat F_t(-\mathrm{HDI\text{-}VaR}_t)$, is the *implied level*. It lies in
+$[0, 2\alpha]$ and is reported with each forecast. The HDI-VaR is scored at the nominal $\alpha$ like any
+VaR, so a departure of $p_t$ from $\alpha$ counts against it.
+
+Two predictive densities are used, both from the same window.
+
+- **Empirical HDI.** The shortest interval that contains $\lceil (1 - 2\alpha)\,n \rceil$ of the $n$ window
+  points. It is one interval by construction. The intervals for the three levels are nested, so the VaR is
+  monotone in $\alpha$.
+- **KDE HDI.** The HDR of a Gaussian kernel density estimate, $\hat f(x) = \frac{1}{nh}\sum_i
+  \varphi\!\left(\frac{x - x_i}{h}\right)$, with Silverman's bandwidth
+  $h = 0.9\,\min(s, \mathrm{IQR}/1.349)\,n^{-1/5}$. The region can have several pieces. The hypothesis lives
+  here: a detached piece in the lower tail moves the bound outwards.
+
+**Control.** `kde_quantile` is the plain $\alpha$-quantile of the same kernel density: it solves
+$\frac{1}{n}\sum_i \Phi\!\left(\frac{q - x_i}{h}\right) = \alpha$. It differs from the KDE HDI only in the
+last step, so their difference isolates what the highest-density construction adds beyond the smoothing.
+The HDR construction follows the implementation of the author's `smefit` HDI module.
+
+{{ figure('hdi_cases', 'The HDI idea. Black: a predictive density; shaded: its HDR of mass 1 - 2 alpha. Pink line: the HDI lower end; green dashed line: the alpha-quantile. (a) Symmetric: they coincide. (b) Left-skewed: the HDI lower end is inside the quantile, so the HDI-VaR is smaller. (c) A 4% mode in the lower tail: the region includes it and the lower end jumps below the quantile. (d) A real return window (IBM, last 1000 returns before August 2009) smoothed by a kernel: at 1% the region has several pieces, at 5% one.') }}
+
+## Quantile CNN
+
+The network of Petneházi (2019) estimates a conditional quantile as a function of the recent path of
+returns. It is trained on the pinball loss $\rho_\tau(u) = u\,(\tau - \mathbf{1}[u < 0])$ of the residual
+$u = y - q$, whose expected value is minimised at the $\tau$-quantile (Koenker and Bassett, 1978).
+
+The architecture is a WaveNet-style stack of six causal dilated convolutions (8 filters, kernel size 2,
+dilations 1 to 32), 731 parameters in all. It reads the last 128 standardised returns and has a receptive
+field of 64 days. One network outputs the three levels through a monotone head, so quantiles cannot cross.
+It trains with Adadelta, early stopping on a chronological validation block and a refit every 250 trading
+days. Two versions differ only in the training history:
+
+- `qcnn` trains on 1000 days at the first fit, growing by 250 days per refit up to 2500, and then rolls.
+- `qcnn_w1000` always trains on the last 1000 days, like every other method.
+
+**`qcnn` sees more history than the other methods.** A difference between `qcnn` and `qcnn_w1000` mixes more
+data with more gradient steps per epoch, a longer validation block and a larger standardisation sample. It
+does not isolate history alone. The network is trained on one symbol at a time, the single-stock variant of
+the paper. The paper's headline result uses one network trained on 100 stocks at once, and that variant is
+out of scope here. The single-stock version is the one the paper reports as under-covering.
+
+The network outputs a VaR only. It has no ES, so it has no FZ0 score.
+
+# Evaluation protocol
+
+**Rolling forecasts.** For each symbol and day $t \ge {{ window + 1 }}$, each method forecasts from
+returns before $t$: the previous {{ window }}, except `qcnn`, which trains on up to 2500 days. Parameters can be a
+few days old (the Student-t refits every 5 days) or up to 250 days (the CNNs). The tables score {{ F.n_pooled|thou }} symbol-days per method and level.
+
+**Coverage.** If $\mathrm{VaR}_t$ is a correct conditional quantile, the violations $I_t$ are i.i.d.
+Bernoulli($\alpha$). Kupiec's test checks the frequency with the likelihood ratio
+$\mathrm{LR}_{uc} = -2[\ell(\alpha) - \ell(x/n)]$, where $x$ is the number of violations in $n$ days and
+$\ell(p) = x\ln p + (n - x)\ln(1 - p)$. Christoffersen's test checks independence against a first-order
+Markov chain; the conditional coverage test adds the two. Both are $\chi^2$-distributed under the null.
+They are run per symbol. Failing to reject is weak evidence. Take a VaR at $\alpha$ = 1% and independent days, with
+{{ F.kupiec_n|thou }} days, the mean number of scored days per symbol. An exact binomial calculation of the
+Kupiec test at the 5% level shows that a true rate of 1.3% is flagged in {{ F.kupiec_power_13|pct(0) }} of samples and a true rate of 0.85% in
+{{ F.kupiec_power_085|pct(0) }}.
+
+**Two intervals for a violation rate.** The Wilson interval assumes independent days. It is valid for a
+single symbol only under the null of a correct conditional quantile. It fails when violations cluster in
+time (a slow method) or coincide across stocks (a crash). We therefore report next to it a circular block
+bootstrap (Politis and Romano, 1992) that resamples whole dates, so all symbols of a day stay together,
+in blocks of {{ F.bb_block_min }} to {{ F.bb_block_max }} days (pooled rows) chosen by the rule of Politis and
+White (2004). Per-symbol rows use the same rule on one series, with blocks of {{ F.bb_sym_min }} to
+{{ F.bb_sym_max }} days. For {{ F.qcnn_short_blocks.n }} `qcnn` rows the rule picks blocks of
+{{ F.qcnn_short_blocks.max }} days or less, because its violations are the least autocorrelated. Those
+intervals are close to Wilson intervals, and {{ F.qcnn_short_blocks.excl }} of them exclude $\alpha$, so the
+`qcnn` counts in the bootstrap column of {{ tref('pass') }} are partly an artefact of block selection.
+
+In a simulation with a known, correct 5% rate and regime-switching volatility
+(`docs/methods/backtesting.md`), the Wilson interval contained the true rate in only {{ Q.wilson_cover_lo }} to
+{{ Q.wilson_cover_hi }} of samples. The bootstrap with automatic blocks did in {{ Q.boot_cover_lo }} to
+{{ Q.boot_cover_hi }}: better, still somewhat narrow when dependence lasts more than a year. Pooled rows
+use only the bootstrap interval for inference.
+
+**Scores.** The pinball loss of the quantile $-\mathrm{VaR}_t$ is $\rho_\alpha(r_t + \mathrm{VaR}_t)$. It is
+consistent for the $\alpha$-quantile. The Fissler-Ziegel loss FZ0 scores the pair (VaR, ES) jointly
+(Fissler and Ziegel, 2016; Patton, Ziegel and Chen, 2019). With $v = -\mathrm{VaR}$ and $e = -\mathrm{ES}$,
+
+$$
+S(v, e, y) = \frac{\mathbf{1}[y \le v]\,(y - v)}{\alpha\, e} + \frac{v}{e} + \ln(-e) - 1.
+$$
+
+Lower is better, and only differences matter.
+
+**Comparing losses.** For two methods, $d_t = L^A_t - L^B_t$, and the Diebold-Mariano test (1995) checks
+$\mathbb{E}[d_t] = 0$. Pooled tests use the cross-sectional mean of $d_t$ over the symbols present on day
+$t$, which accounts for dependence across stocks. Two variance estimators are reported.
+
+- **Newey-West (NW)**, with $\lfloor n^{1/3}\rfloor$ lags, standard normal reference.
+- **Equal-weighted cosine (EWC)**. With $\Lambda_j = \sqrt{2/n}\sum_{t}\cos(\pi j (t - \tfrac12)/n)\,d_t$ for
+  $j = 1, \dots, B$, the long-run variance is $\hat\Omega = \frac{1}{B}\sum_j \Lambda_j^2$ and
+  $\sqrt{n}\,\bar d / \sqrt{\hat\Omega}$ is compared with a Student-t with $B = 16$ degrees of freedom
+  (Müller, 2007; Lazarus et al., 2018; Coroneo and Iacone, 2020).
+
+The loss differences are persistent because volatility regimes last years. In a simulation calibrated to this
+data (`docs/methods/backtesting.md`), NW rejected a true null in {{ Q.nw_size_lo }} to {{ Q.nw_size_hi }}
+of samples at a nominal 5%, and EWC ($B$ = 16) in {{ Q.ewc_size_lo }} to {{ Q.ewc_size_hi }}. EWC has low power, so a difference it does
+not confirm may still be real. A NW rejection that EWC does not confirm rests on treating weeks as independent. Multiplicity is handled with
+Holm's (1979) step-down adjustment over all {{ D.pooled_dm_holm|length }}
+pooled tests for pinball (28 pairs and three levels), and over the 45 pooled tests for FZ0.
+
+The pooled tests average over the symbols present on each date, so they weight dates. {{ tref('pinball') }}
+pools symbol-days instead, and {{ ref('dm') }} divides the date-weighted difference by the symbol-day loss of
+historical simulation. The two weightings give different percentages: for `qcnn` against historical simulation
+at 1% it is {{ F.fig11_qcnn_hist_1|num(1) }}% in {{ ref('dm') }} and {{ F.tab5_qcnn_hist_1|num(1) }}% in
+{{ tref('pinball') }}. The tests concern the date-weighted mean.
+
+**HDI methods.** The HDI-VaR is scored at the nominal $\alpha$ with the same tests and losses. A rejection
+means "this bound is not an $\alpha$-quantile", a statement about the bound and not a bug. As a diagnostic
+we compare the violation count with the model's own prediction: $z = (V - \sum_t p_t)/\sqrt{\sum_t p_t(1 -
+p_t)}$ over the realised implied levels $p_t$, with an approximate $N(0, 1)$ reference.
+
+**Regimes.** To compare calm and turbulent periods, each date gets the cross-sectional mean of the trailing
+60-day volatility, known before the forecast is made. Terciles of this measure define calm, middle and
+turbulent days ({{ F.regime_n.calm|thou }}, {{ F.regime_n.middle|thou }} and {{ F.regime_n.turbulent|thou }}
+symbol-days).
+
+# Results
+
+## Coverage
+
+{{ ref('rates') }} and {{ tref('rates') }} give the pooled violation rates. Four facts stand out.
+
+- **Every point estimate is above nominal at 1%.** The pooled rates run from {{ P('hdi_kde', a1, 'rate')|pct }}
+  (HDI KDE) and {{ P('kde_quantile', a1, 'rate')|pct }} (KDE quantile) to
+  {{ P('gaussian', a1, 'rate')|pct }} (Gaussian) and {{ P('qcnn_w1000', a1, 'rate')|pct }} (QCNN, 1000 days).
+  Historical simulation and the Student-t sit at {{ P('historical', a1, 'rate')|pct }} and
+  {{ P('student_t', a1, 'rate')|pct }}.
+- **The Gaussian changes sign.** It over-violates at 1% ({{ P('gaussian', a1, 'rate_over_alpha')|num(2) }}
+  times $\alpha$) and under-violates at 5% ({{ P('gaussian', a5, 'rate_over_alpha')|num(2) }} times $\alpha$).
+  Fat tails put real 1% quantiles further out than a Gaussian with the same variance and real 5% quantiles closer in.
+- **The kernel methods are closest to nominal.** At 5%, the KDE quantile is at
+  {{ P('kde_quantile', a5, 'rate')|pct }} and the HDI KDE at {{ P('hdi_kde', a5, 'rate')|pct }}. Both
+  smooth the window, which pushes the quantile outwards. This offsets part of the slow reaction of any
+  1000-day window to volatility, and the cancellation is accidental.
+- **The QCNNs violate most at 2.5% and 5%.** {{ P('qcnn', a5, 'rate')|pct }} at 5% for `qcnn` and
+  {{ P('qcnn_w1000', a5, 'rate')|pct }} for `qcnn_w1000`. At 1% `qcnn_w1000` is highest and the Gaussian second.
+  The bootstrap interval excludes $\alpha$ at all three levels for both QCNNs.
+
+The Wilson interval is much narrower than the bootstrap one: for historical simulation at 1% its half-width
+is {{ F.wilson_halfwidth_hist_1|num(2) }} points and the bootstrap's {{ F.boot_halfwidth_hist_1|num(2) }}.
+The bootstrap interval contains $\alpha$ for most rows. It excludes it only for {{ F.excl_text }}. Taken
+together, "the long-run rate is not shown to differ from $\alpha$" holds for {{ F.never_excluded_text }} at
+all levels. It does not mean they
+are correct conditional quantiles.
+
+{{ figure('rates', 'Pooled violation rate of each method against the nominal level (dashed line). Thick light bar: 95% circular block-bootstrap interval; thin dark bar: 95% Wilson interval, which assumes independent days and is far too narrow here. Hollow diamond: the mean implied level of the HDI methods, the rate the model itself predicts. Grey dots: the rate of each of the 20 symbols.') }}
+
+{{ table('rates', T.pooled_rates_table(D), 'Pooled violation rate in percent, with the 95% block-bootstrap interval in brackets. A star marks intervals that exclude the nominal level.') }}
+
+Per symbol ({{ tref('pass') }}, {{ ref('kupiec') }}), Kupiec's test rejects the nominal rate for most symbols under most methods. The KDE quantile is not rejected on {{ D.pass_counts.loc[('kde_quantile', a1), 'kupiec'] }},
+{{ D.pass_counts.loc[('kde_quantile', a2), 'kupiec'] }} and {{ D.pass_counts.loc[('kde_quantile', a5), 'kupiec'] }}
+of 20 symbols at 1%, 2.5% and 5%, the HDI KDE on {{ D.pass_counts.loc[('hdi_kde', a1), 'kupiec'] }},
+{{ D.pass_counts.loc[('hdi_kde', a2), 'kupiec'] }} and {{ D.pass_counts.loc[('hdi_kde', a5), 'kupiec'] }},
+historical simulation on {{ D.pass_counts.loc[('historical', a1), 'kupiec'] }},
+{{ D.pass_counts.loc[('historical', a2), 'kupiec'] }} and {{ D.pass_counts.loc[('historical', a5), 'kupiec'] }}.
+`qcnn_w1000` is rejected everywhere. These counts describe, they do not certify: a method whose true rate is
+20% above $\alpha$ = 1% passes a 5% Kupiec test in {{ F.kupiec_pass_12|pct(0) }} of samples
+({{ F.kupiec_n|thou }} days, the mean number of scored days per symbol; independent days assumed).
+
+{{ figure('kupiec', 'Kupiec test per symbol, method and level. Dark: strong rejection of the nominal rate. Light grey: not rejected at 5%. The number under each column counts the symbols not rejected. Rejections combine a wrong frequency with clustering, which inflates the count variance.') }}
+
+{{ table('pass', T.pass_table(D), 'Symbols (out of 20) for which the nominal level is not rejected, by test: Kupiec / Christoffersen independence / bootstrap interval containing alpha. Tests at 5%, per symbol, not adjusted for multiplicity.') }}
+
+## Independence
+
+Violations cluster in every method. Christoffersen's independence test is rejected in
+{{ F.n_rows_tests - F.ind_pass_total }} of {{ F.n_rows_tests }} symbol-method-level cells. Of the
+{{ F.ind_pass_total }} cells that pass, {{ F.ind_pass_by_method['qcnn'] }} belong to `qcnn`. Historical simulation
+is not special: the Gaussian, Student-t, HDI and kernel methods all follow volatility slowly.
+
+The time between violations shows it directly ({{ ref('gaps') }}, {{ tref('gaps') }}). If days were
+independent, the share of violations followed by another within 5 trading days would be
+{{ D.gap_share.query("method == 'historical' and alpha == 0.01")['iid'].iloc[0]|pct(1) }} at 1% and
+{{ D.gap_share.query("method == 'historical' and alpha == 0.05")['iid'].iloc[0]|pct(1) }} at 5%. Historical
+simulation has {{ D.gap_share.query("method == 'historical' and alpha == 0.01")['share'].iloc[0]|pct(1) }} and
+{{ D.gap_share.query("method == 'historical' and alpha == 0.05")['share'].iloc[0]|pct(1) }}. The curves cross the
+independent benchmark: more short gaps (clusters), and more long gaps (calm years without a violation).
+By this measure `qcnn` clusters least ({{ D.gap_share.query("method == 'qcnn' and alpha == 0.01")['share'].iloc[0]|pct(1) }} at 1%)
+and `qcnn_w1000` most ({{ D.gap_share.query("method == 'qcnn_w1000' and alpha == 0.01")['share'].iloc[0]|pct(1) }}). The shares tend to rise with the
+violation rate, but not for `qcnn`: it violates more often than historical simulation
+({{ P('qcnn', a1, 'rate')|pct }} against {{ P('historical', a1, 'rate')|pct }} at 1%) and yet has the lowest
+share of short gaps ({{ F.gap_qcnn_1|pct(1) }} against {{ F.gap_hist_1|pct(1) }}). Its low clustering is not a
+by-product of its rate.
+
+{{ figure('gaps', 'Time between consecutive violations of the same symbol: share of gaps longer than k days, on a log scale. The dotted line is the benchmark for independent days, (1 - alpha)^k. A curve below it at small k and above it at large k means clusters separated by quiet spells.') }}
+
+{{ table('gaps', T.gap_table(D), 'Share of violations followed by another violation of the same symbol within 5 trading days.') }}
+
+## Scoring
+
+**Pinball loss.** The pooled losses differ by little among the 1000-day methods ({{ tref('pinball') }}). The
+classical and HDI methods lie within about 1% of historical simulation at 2.5% and 5%, and the Gaussian is
+{{ (100 * (P('gaussian', a1, 'pinball') / P('historical', a1, 'pinball') - 1))|num(1) }}% worse at 1%.
+Two methods stand out. The `qcnn` has the lowest loss at every level:
+{{ (100 * (P('qcnn', a1, 'pinball') / P('historical', a1, 'pinball') - 1))|num(1) }}%,
+{{ (100 * (P('qcnn', a2, 'pinball') / P('historical', a2, 'pinball') - 1))|num(1) }}% and
+{{ (100 * (P('qcnn', a5, 'pinball') / P('historical', a5, 'pinball') - 1))|num(1) }}% against historical
+simulation. And `qcnn_w1000` has the highest loss at every level
+({{ (100 * (P('qcnn_w1000', a1, 'pinball') / P('historical', a1, 'pinball') - 1))|num(1) }}%,
+{{ (100 * (P('qcnn_w1000', a2, 'pinball') / P('historical', a2, 'pinball') - 1))|num(1) }}% and
+{{ (100 * (P('qcnn_w1000', a5, 'pinball') / P('historical', a5, 'pinball') - 1))|num(1) }}%). Note that
+`qcnn` sees up to 2500 days against 1000 for every other method. The KDE quantile has the lowest pooled loss of the
+1000-day methods at 1% and 5%, and is level with the Gaussian at 2.5%. Per symbol, the best method varies: `qcnn` beats historical simulation
+on {{ F.qcnn_wins_hist[a1] }}, {{ F.qcnn_wins_hist[a2] }} and {{ F.qcnn_wins_hist[a5] }} of 20 symbols.
+
+{{ table('pinball', T.pinball_table(D), 'Pooled mean pinball loss times $10^4$ (in brackets: difference to historical simulation) and mean rank over the 20 symbols (1 = best). Pinball depends on volatility, so compare methods within a column only.') }}
+
+{{ figure('ranks', 'Top: rank of the mean pinball loss across the 20 symbols (1 = best). Bottom: pinball loss relative to historical simulation. Dots: mean over symbols; light bars: 10th to 90th percentile over symbols. Differences among the 1000-day methods are small; only the two QCNNs separate.') }}
+
+**Significance.** {{ ref('dm') }} shows all pairwise comparisons. {{ tref('dmcounts') }} counts the pooled tests that reject
+equal loss. With Newey-West, {{ D.pooled_dm_holm.query("dm_p < 0.05")|length }} of
+{{ D.pooled_dm_holm|length }} comparisons are significant at 5% before adjustment and
+{{ D.pooled_dm_holm.query("dm_p_holm < 0.05")|length }} after Holm. With the cosine variance the counts are
+{{ D.pooled_dm_holm.query("ewc_p < 0.05")|length }} before adjustment and
+{{ D.pooled_dm_holm.query("ewc_p_holm < 0.05")|length }} after. The gap is the point: the tests that treat
+weeks as independent find differences that the cosine variance does not confirm.
+No comparison involving a QCNN is significant under EWC, not even `qcnn` against `qcnn_w1000`. EWC has low
+power, though: it rejects {{ F.n_ewc_reject_pooled }} of the {{ F.n_pooled_tests }} pooled tests, no more than
+the {{ (0.05 * F.n_pooled_tests)|num(1) }} expected by chance. No significance is not equality, and the data
+cannot separate most of these methods.
+The `qcnn` against `qcnn_w1000` test has Newey-West $p$ of {{ dm('qcnn', 'qcnn_w1000', a1, 'dm_p')|pval }},
+{{ dm('qcnn', 'qcnn_w1000', a2, 'dm_p')|pval }} and {{ dm('qcnn', 'qcnn_w1000', a5, 'dm_p')|pval }}, and EWC $p$ of
+{{ dm('qcnn', 'qcnn_w1000', a1, 'ewc_p')|pval }}, {{ dm('qcnn', 'qcnn_w1000', a2, 'ewc_p')|pval }} and
+{{ dm('qcnn', 'qcnn_w1000', a5, 'ewc_p')|pval }}. The few per-symbol exceptions are in the repository tables:
+`qcnn` is significantly better than historical simulation under NW on {{ F.symbol_dm[a1].better_nw }},
+{{ F.symbol_dm[a2].better_nw }} and {{ F.symbol_dm[a5].better_nw }} symbols at the three levels, and under
+EWC on {{ F.symbol_dm[a1].better_ewc }}, {{ F.symbol_dm[a2].better_ewc }} and {{ F.symbol_dm[a5].better_ewc }}.
+
+{{ figure('dm', 'Pooled pairwise comparison of pinball loss. Cell (row i, column j): date-weighted mean loss of i minus that of j (the quantity tested), in percent of the pooled symbol-day loss of historical simulation; blue means the row method is better. Stars: two-sided p-value below 0.05, 0.01 and 0.001, without multiplicity adjustment. Top: Newey-West variance. Bottom: equal-weighted cosine variance, valid for long-lasting dependence.') }}
+
+{{ table('dmcounts', T.dm_counts_table(D), 'Pooled Diebold-Mariano tests on pinball loss that reject equal loss at 5%, by variance estimator, before and after the Holm adjustment over all 84 tests.') }}
+
+{{ table('dmkey', T.dm_key_table(D, [('qcnn', 'historical'), ('qcnn', 'kde_quantile'), ('qcnn', 'qcnn_w1000'), ('hdi_kde', 'kde_quantile'), ('kde_quantile', 'historical'), ('hdi_empirical', 'historical'), ('student_t', 'historical')]), 'Pooled Diebold-Mariano p-values on pinball loss: Newey-West / EWC. The sign says which method has the lower mean loss: + the first, - the second. Unadjusted.') }}
+
+**Expected shortfall.** {{ tref('fz0') }} gives the pooled FZ0 loss of the six methods with an ES. The ordering is
+{{ F.fz0_order[a1] }} at 1%. The Gaussian is worst at every level. Of the {{ F.fz0_counts.pairs }} pooled FZ0
+comparisons, {{ F.fz0_counts.nw }} are significant under NW ({{ F.fz0_counts.nw_holm }} after Holm) and
+{{ F.fz0_counts.ewc }} under EWC ({{ F.fz0_counts.ewc_holm }} after Holm). The QCNN has no ES.
+
+{{ table('fz0', T.fz0_table(D), 'Pooled mean FZ0 loss (lower is better; values are negative by construction, only differences matter).') }}
+
+## Calm and turbulent periods
+
+The failures concentrate in a few years ({{ ref('years') }}). For historical simulation at 1% the ratio of
+violations to $\alpha$ exceeds 1 in {{ F.years_above[a1] }} of {{ F.n_years }} years and reaches
+{{ F.hist_worst_year_ratio[a1]|num(1) }} in {{ F.hist_worst_year[a1] }}. In {{ F.years_calm_below[a1] }}
+years it is below one half. At 1% every method is above 1 in 1987, 2008 and 2020.
+
+{{ figure('years', 'Violation rate divided by alpha, by calendar year and method, pooled over the symbols present. Red: more violations than nominal; blue: fewer. At 1% (top) every method is red in 1987, 2008 and 2020. Calm stretches, such as 2003 to 2006, are blue for most methods.') }}
+
+By volatility regime ({{ ref('regimes') }}, {{ tref('regimes') }}), historical simulation violates
+{{ F.reg.loc[('historical', a5, 'calm'), 'rate_over_alpha']|num(2) }} times $\alpha$ in calm days and
+{{ F.reg.loc[('historical', a5, 'turbulent'), 'rate_over_alpha']|num(2) }} times in turbulent days at 5%, and
+{{ F.reg.loc[('historical', a1, 'calm'), 'rate_over_alpha']|num(2) }} and
+{{ F.reg.loc[('historical', a1, 'turbulent'), 'rate_over_alpha']|num(2) }} at 1%. A 1000-day window is too
+cautious in calm periods and too bold once turbulence has started. All methods share the pattern, and
+`qcnn_w1000` is the worst in turbulent days at every level. The regimes are defined before each forecast, so
+the first days of a crash can fall in the calm or middle group. Of the {{ F.worst30.n }} worst days of the
+equal-weighted market, {{ F.worst30.turbulent }} are labelled turbulent. The gain of `qcnn` in pinball loss comes
+mainly in calm days: its ratio to historical simulation is
+{{ F.reg.loc[('qcnn', a1, 'calm'), 'pinball_ratio']|num(3) }}, {{ F.reg.loc[('qcnn', a2, 'calm'), 'pinball_ratio']|num(3) }}
+and {{ F.reg.loc[('qcnn', a5, 'calm'), 'pinball_ratio']|num(3) }} at the three levels in calm days, and
+{{ F.reg.loc[('qcnn', a1, 'turbulent'), 'pinball_ratio']|num(3) }}, {{ F.reg.loc[('qcnn', a2, 'turbulent'), 'pinball_ratio']|num(3) }}
+and {{ F.reg.loc[('qcnn', a5, 'turbulent'), 'pinball_ratio']|num(3) }} in turbulent days. Calm days carry
+{{ (100 * F.qcnn_calm_share[a1])|num(0) }}%, {{ (100 * F.qcnn_calm_share[a2])|num(0) }}% and
+{{ (100 * F.qcnn_calm_share[a5])|num(0) }}% of its total advantage. The regime and the period have to be read
+together: at 1%, the turbulent days of 2007 to 2012 give {{ (100 * F.qcnn_split[a1][('in', 'turbulent')])|num(0) }}% of
+the total advantage and the turbulent days of all other years {{ (100 * F.qcnn_split[a1][('out', 'turbulent')])|num(0) }}%
+(a loss). The network is much better than historical simulation in the 2008 turbulence and worse in the other
+turbulent spells.
+
+{{ figure('regimes', 'By volatility regime (terciles of the trailing 60-day market volatility, known before each forecast). Top: violation rate divided by alpha. Bottom: pinball loss relative to historical simulation. Every method is too bold in turbulent periods and too cautious in calm ones.') }}
+
+{{ table('regimes', T.regime_table(D), 'Violation rate divided by alpha in calm and turbulent regimes (the lowest and the highest tercile of trailing market volatility).') }}
+
+## One symbol in detail
+
+{{ ref('paths') }} follows IBM at 1% through four windows. A correct 1% VaR is breached about once per 100
+days. Historical simulation is breached on {{ F.paths_hist['1987 crash'][0] }} of the
+{{ F.paths_hist['1987 crash'][1] }} days of the 1987 window, {{ F.paths_hist['2008 crisis'][0] }} of
+{{ F.paths_hist['2008 crisis'][1] }} in 2008, {{ F.paths_hist['2020 pandemic'][0] }} of
+{{ F.paths_hist['2020 pandemic'][1] }} in 2020 and {{ F.paths_hist['2022 rate shock'][0] }} of
+{{ F.paths_hist['2022 rate shock'][1] }} in 2022. In the 2008 window the mean VaR of `qcnn` is
+{{ (100 * F.paths_2008['qcnn'])|num(1) }}% and that of `qcnn_w1000` {{ (100 * F.paths_2008['qcnn_w1000'])|num(1) }}%,
+against {{ (100 * F.paths_2008['historical'])|num(1) }}% for historical simulation: the network trained on more
+history reacts most, the one trained on 1000 days least. In early 2022 the HDI KDE
+jumps to {{ (100 * F.episode.var_on)|num(1) }}% on {{ F.episode.n_big }} of the {{ F.episode.n_span }} trading days from
+{{ F.episode.start }} to {{ F.episode.end }}, against {{ (100 * F.episode.control)|num(1) }}% for the KDE quantile.
+This is a fragility of the bound, not the hypothesis at work. The lower end of the region sits on a piece of the
+kernel density that is {{ F.episode.width_min|num(2) }} to {{ F.episode.width_max|num(2) }} points wide and
+holds at most {{ (100 * F.episode.mass_max)|num(2) }}% of the mass, against the 1% of the tail it is meant to
+describe: the bump of {{ F.episode.bump_n }} window returns between {{ (100 * F.episode.bump_lo)|num(1) }}% and
+{{ (100 * F.episode.bump_hi)|num(1) }}%, whose density just exceeds the level of the region. The piece appears on
+{{ F.episode.start }}, when the window drops a {{ (100 * F.episode.dropped_on[1])|num(1) }}% return
+({{ F.episode.dropped_on[0] }}) and adds a {{ (100 * F.episode.added_on[1])|num(1) }}% one
+({{ F.episode.added_on[0] }}), and it goes away when a {{ (100 * F.episode.dropped_off[1])|num(1) }}% return
+({{ F.episode.dropped_off[0] }}) leaves. It is also absent on {{ F.episode.off_days|join(' and ') }}, which is why
+the episode has {{ F.episode.n_big }} days out of {{ F.episode.n_span }}. Removing a loss from the window
+therefore raised the VaR, from {{ (100 * F.episode.var_before)|num(1) }}% to {{ (100 * F.episode.var_on)|num(1) }}%.
+The worst return of the window ({{ (100 * F.episode.worst_ret)|num(1) }}% on {{ F.episode.worst_date }}) stays in
+every window of the episode, so the jump has nothing to do with a crash entering or leaving the window. The
+HDI-VaR responds here to a grid-scale threshold crossing, and it is not monotone in the data. The next section
+asks whether following such pieces pays.
+
+{{ figure('paths', 'IBM: daily loss (grey bars) and 1% VaR of all methods in four windows. Below each window, one row of ticks per method marks the days on which the loss exceeded that method\'s VaR. The VaR paths of the HDI KDE (pink dashed) and the QCNNs (dash-dot) are the least smooth. The plateau of the HDI KDE in the 2022 window is a sliver of the density with almost no mass (see text), not a tail mode.') }}
+
+# The HDI bound
+
+## What the bound does
+
+The mean implied level lies close to $\alpha$ ({{ tref('level') }}): between
+{{ P('hdi_kde', a1, 'level_mean')|pct }} and {{ P('hdi_empirical', a1, 'level_mean')|pct }} at 1%. A
+predictive density that is nearly symmetric in the body gives a bound close to the quantile. On a given day
+the HDI-VaR departs from the matching quantile VaR by {{ (100 * F.hdi_gap.loc[('KDE', a5), 'mean_abs'])|num(1) }}%
+on average at 5% for the KDE pair and by {{ (100 * F.hdi_gap.loc[('KDE', a1), 'mean_abs'])|num(1) }}% at 1%
+({{ ref('hdi_gap') }}). The direction is mixed. The left-skew mechanism predicts a smaller HDI-VaR, and it
+holds on {{ (100 * F.hdi_gap.loc[('KDE', a2), 'share_hdi_smaller'])|num(0) }}% and
+{{ (100 * F.hdi_gap.loc[('KDE', a5), 'share_hdi_smaller'])|num(0) }}% of days at 2.5% and 5%. At 1% the opposite
+holds on most days ({{ (100 * (1 - F.hdi_gap.loc[('KDE', a1), 'share_hdi_smaller']))|num(0) }}% of days have a larger
+HDI-VaR): this is consistent with the detached lower pieces of the next subsection.
+
+{{ figure('hdi_gap', 'Relative gap between the HDI-VaR and the matching quantile VaR over all symbol-days: pink, HDI KDE against the KDE quantile; orange, empirical HDI against historical simulation. Dotted lines mark the medians.') }}
+
+{{ table('level', T.hdi_level_table(D), 'HDI methods: the mean implied level (the violation rate the model predicts), the realised violation rate, expected and realised violation counts, and the standardised excess z of the level test. z is approximate under data-dependent levels, and pooled symbols are treated as independent, so it is descriptive.') }}
+
+The realised rates exceed the implied levels at every level, for both methods. The HDI KDE at 5% is the
+closest ({{ P('hdi_kde', a5, 'level_mean')|pct }} predicted, {{ P('hdi_kde', a5, 'rate')|pct }} realised,
+$z$ = {{ P('hdi_kde', a5, 'level_z')|num(1) }}). For the KDE HDI the excess is mostly the clustering seen in every 1000-day method. For the empirical HDI,
+between {{ (100 * F.hdi_bias_share[0])|num(0) }}% and {{ (100 * F.hdi_bias_share[1])|num(0) }}% of the excess in
+{{ tref('level') }} is a finite-sample bias of the estimator: on i.i.d. data the sample HDI violates
+{{ Q.hdi_emp_gap_lo }} to {{ Q.hdi_emp_gap_hi }} points more often than its own level
+(`docs/methods/hdi_bound.md`). The bias has two parts: an order-statistic offset, which historical simulation
+shares, and a selection effect, because the interval is chosen on the same points that define its level.
+The selection part probably adds to the higher pooled rate of the empirical HDI than of historical simulation at every level
+({{ P('hdi_empirical', a1, 'rate')|pct }} against {{ P('historical', a1, 'rate')|pct }} at 1%). Both are
+properties of the estimator, not evidence about the data.
+
+## Against its control
+
+The comparison that matters pairs the HDI KDE with the KDE quantile. Both share the window and the
+smoothing and differ only in the last step.
+
+- **Coverage.** The pooled rates are {{ P('hdi_kde', a1, 'rate')|pct }} against
+  {{ P('kde_quantile', a1, 'rate')|pct }} at 1%, {{ P('hdi_kde', a2, 'rate')|pct }} against
+  {{ P('kde_quantile', a2, 'rate')|pct }} at 2.5% and {{ P('hdi_kde', a5, 'rate')|pct }} against
+  {{ P('kde_quantile', a5, 'rate')|pct }} at 5%. Per symbol, Kupiec leaves the HDI KDE unrejected on
+  {{ D.pass_counts.loc[('hdi_kde', a1), 'kupiec'] }}, {{ D.pass_counts.loc[('hdi_kde', a2), 'kupiec'] }} and
+  {{ D.pass_counts.loc[('hdi_kde', a5), 'kupiec'] }} symbols, the quantile on
+  {{ D.pass_counts.loc[('kde_quantile', a1), 'kupiec'] }}, {{ D.pass_counts.loc[('kde_quantile', a2), 'kupiec'] }} and
+  {{ D.pass_counts.loc[('kde_quantile', a5), 'kupiec'] }} symbols. The coverage of the HDI KDE is the
+  coverage of the smoothing, which the control shares, not a gain from the highest-density construction.
+- **Loss.** The HDI KDE has the higher pinball loss at every level
+  ({{ (100 * (P('hdi_kde', a1, 'pinball') / P('kde_quantile', a1, 'pinball') - 1))|num(1) }}%,
+  {{ (100 * (P('hdi_kde', a2, 'pinball') / P('kde_quantile', a2, 'pinball') - 1))|num(1) }}% and
+  {{ (100 * (P('hdi_kde', a5, 'pinball') / P('kde_quantile', a5, 'pinball') - 1))|num(1) }}%). Newey-West
+  calls the difference significant (p {{ dm('hdi_kde', 'kde_quantile', a1, 'dm_p')|pval }},
+  {{ dm('hdi_kde', 'kde_quantile', a2, 'dm_p')|pval }}, {{ dm('hdi_kde', 'kde_quantile', a5, 'dm_p')|pval }}).
+  EWC does not (p {{ dm('hdi_kde', 'kde_quantile', a1, 'ewc_p')|pval }},
+  {{ dm('hdi_kde', 'kde_quantile', a2, 'ewc_p')|pval }}, {{ dm('hdi_kde', 'kde_quantile', a5, 'ewc_p')|pval }}).
+  The HDI KDE has the lower loss on {{ F.hdikde_wins_kq[a1] }}, {{ F.hdikde_wins_kq[a2] }} and
+  {{ F.hdikde_wins_kq[a5] }} of 20 symbols, and in {{ F.hdikde_years_better_than_kq[a1][0] }},
+  {{ F.hdikde_years_better_than_kq[a2][0] }} and {{ F.hdikde_years_better_than_kq[a5][0] }} of
+  {{ F.n_years }} calendar years.
+
+## Days with a detached lower piece
+
+The hypothesis needs a sharper test: on days when the region has a lower piece detached from the main body,
+does the HDI bound do better than the quantile? {{ tref('detached') }} splits the days. A piece counts as
+detached if the region leaves a gap between its lowest point and the window median. At 1% this occurs on
+{{ (100 * F.detached_share[a1])|num(0) }}% of symbol-days, but at 2.5% and 5% on only
+{{ (100 * F.detached_share[a2])|num(1) }}% and {{ (100 * F.detached_share[a5])|num(1) }}%.
+
+A piece is often a few random extreme returns. The same flag fires on i.i.d. unimodal windows: at 1% on
+{{ (100 * F.flag_null.loc['t4', a1])|num(0) }}% of Student-t windows with 4 degrees of freedom and
+{{ (100 * F.flag_null.loc['t3', a1])|num(0) }}% with 3 (IBM's fitted value is {{ F.ibm_nu|num(1) }}), but on
+{{ (100 * F.flag_null.loc['normal', a1])|num(1) }}% of normal windows; at 2.5% on {{ (100 * F.flag_null.loc['t4', a2])|num(0) }}%
+and {{ (100 * F.flag_null.loc['t3', a2])|num(0) }}%, and at 5% on {{ (100 * F.flag_null.loc['t4', a5])|num(1) }}% and
+{{ (100 * F.flag_null.loc['t3', a5])|num(1) }}% ({{ F.flag_null_n|thou }} simulated windows of {{ window }} returns per law, seeded). The pooled
+shares in the data ({{ (100 * F.flag_real[a1])|num(0) }}%, {{ (100 * F.flag_real[a2])|num(1) }}% and
+{{ (100 * F.flag_real[a5])|num(1) }}%) are what a unimodal fat-tailed law produces, so a flagged piece is not
+by itself evidence of a lower-tail mode. Per symbol, the share exceeds that of the t(3) law for
+{{ F.flag_above_t3[a1] }}, {{ F.flag_above_t3[a2] }} and {{ F.flag_above_t3[a5] }} symbols at the three levels. The clearest
+excess by ratio is {{ F.flag_best[0] }} at {{ (100 * F.flag_best[1])|num(1) }}%: {{ (100 * F.flag_best_share)|num(1) }}% against
+{{ (100 * F.flag_best_null)|num(1) }}% for t(3). One exception among 60 symbol-level pairs is a lead, not
+evidence, and the pooled split of {{ tref('detached') }} averages over symbols without it.
+
+On the flagged days at 1%, the HDI KDE is the more conservative bound
+({{ F.detached.query("alpha == 0.01 and days == 'detached'")['var_ratio'].iloc[0]|num(2) }} times the quantile VaR on average). Its violation rate is {{ F.detached.query("alpha == 0.01 and days == 'detached'")['rate_a'].iloc[0]|pct }}
+against {{ F.detached.query("alpha == 0.01 and days == 'detached'")['rate_b'].iloc[0]|pct }} for the quantile. That is close to mechanical: its VaR is above the quantile's on these days,
+so its violations are nearly a subset of the quantile's, and with every method over-violating the more
+conservative bound is nearer to 1%. Only the pinball comparison is informative: the HDI KDE is worse by
+{{ F.detached.query("alpha == 0.01 and days == 'detached'")['pinball_diff_1e5'].iloc[0]|num(1) }} $\times 10^{-5}$. The extra protection costs more than the violations it saves. The contribution of the flagged days to the
+overall difference is significant under Newey-West at 1% and 2.5% (p {{ F.detached_dm.loc[a1, 'dm_p']|pval }} and
+{{ F.detached_dm.loc[a2, 'dm_p']|pval }}) and not under EWC (p {{ F.detached_dm.loc[a1, 'ewc_p']|pval }} and
+{{ F.detached_dm.loc[a2, 'ewc_p']|pval }}).
+
+The flagged days are not independent draws. At 1% the {{ F.flag_runs[a1].n_days|thou }} flagged symbol-days form
+{{ F.flag_runs[a1].n_runs }} runs of consecutive days, with a median length of {{ F.flag_runs[a1].median_len|num(0) }} days;
+{{ F.flag_runs[a1].n_long }} runs last more than 250 days and carry {{ (100 * F.flag_runs[a1].share_days_long)|num(0) }}% of
+the flagged days. The rates of {{ tref('detached') }} rest on these episodes, and only the EWC test above allows
+for that. The bound is also unstable: on the {{ F.flag_jump.n }} days when the flag switches at 1%, the HDI-VaR
+changes by a median {{ (100 * F.flag_jump.median)|num(1) }}% from one day to the next (90th percentile
+{{ (100 * F.flag_jump.p90)|num(0) }}%), against a 99th percentile of {{ (100 * F.flag_jump.control_p99)|num(1) }}% for the
+daily change of the KDE quantile. Pinball loss does not price such jumps, but a risk number that can move by a
+quarter overnight has a practical cost.
+
+This test does not separate a genuine second mode from these effects, and {{ ref('paths') }} shows one case
+where the piece is a sliver. It says only that following the detached pieces did not improve the forecasts on
+these data.
+
+{{ table('detached', T.detached_table(D), 'HDI KDE against the KDE quantile on days with and without a detached lower piece of the KDE region. Rates are violation rates, and the flagged days form few long episodes (see text); the last column is the mean pinball loss of the HDI KDE minus that of the quantile, in units of $10^{-5}$ (positive: the HDI is worse).') }}
+
+# The quantile CNN
+
+**More history.** The `qcnn` has the best pinball loss and over-violates ({{ P('qcnn', a5, 'rate')|pct }} at
+5%). It trains on up to 2500 days, the 1000-day version on 1000. The difference between them mixes history
+with the training budget (15 against 6 gradient steps per epoch), the size of the validation block and the
+standardisation sample. Their forecasts coincide for the first 250 days of each symbol, and they separate
+afterwards. `qcnn_w1000`, which sees the same 1000 days as every other method, is the worst on pinball at
+every level and violates most. The network, trained on one stock with 800 effective days, does not match
+the classical estimators.
+
+**One episode.** The mean pinball difference of `qcnn` against historical simulation, by sub-period
+({{ tref('periods') }}), is clearly negative only in 2007 to 2012 ({{ F.qcnn_0712_range[0]|num(1) }} to
+{{ F.qcnn_0712_range[1]|num(1) }} $\times 10^{-5}$ over the three levels). In the other periods it is small and mostly
+positive. The exceptions are {{ F.qcnn_other_neg_text }}, and none is below {{ F.qcnn_other_neg_min|num(1) }}
+$\times 10^{-5}$. In 2007 to 2012 `qcnn` gains a loss reduction that is
+{{ (100 * F.qcnn_share_0712[a1])|num(0) }}%, {{ (100 * F.qcnn_share_0712[a2])|num(0) }}% and
+{{ (100 * F.qcnn_share_0712[a5])|num(0) }}% of its total advantage at 1%, 2.5% and 5%. A share above 100%
+means that outside 2007 to 2012 `qcnn` is on balance worse than historical simulation. In calendar years,
+`qcnn` has the lower pooled loss in {{ F.qcnn_years_better[a1][0] }}, {{ F.qcnn_years_better[a2][0] }} and
+{{ F.qcnn_years_better[a5][0] }} of {{ F.qcnn_years_better[a1][1] }} years, about half. A plausible reason
+(not tested here) is that in 2008 its 2500-day window still contains the 1998 to 2002 turbulence, while the
+1000-day windows hold only the calm 2004 to 2007.
+
+{{ table('periods', T.period_table(D), 'Mean pooled pinball loss minus that of historical simulation, by sub-period, in units of $10^{-5}$ (negative: better than historical simulation).') }}
+
+**Seeds.** The main run uses one network seed. Three more seeds were run for `qcnn` on all 20 symbols
+(`reports/seeds/`). Pooled results are stable: the pooled pinball ratio to historical simulation is
+between {{ F.seed_pool_ratio_min|num(3) }} and {{ F.seed_pool_ratio_max|num(3) }} across seeds and levels, and
+the pooled rates differ by at most {{ F.seed_rate_spread[a1]|num(2) }}, {{ F.seed_rate_spread[a2]|num(2) }} and
+{{ F.seed_rate_spread[a5]|num(2) }} points at 1%, 2.5% and 5% ({{ ref('seeds') }}, {{ tref('seedtable') }}). Single cells are not: of the {{ F.seed_cells }}
+(symbol, level) cells, `qcnn` beats historical simulation in all four seeds in {{ F.seed_all_better }}, in none
+in {{ F.seed_none_better }}, and in some seeds only in {{ F.seed_mixed }}. A statement such as "the QCNN beats
+historical simulation on this stock" depends on the seed in about half of the cases. Against historical
+simulation and the KDE quantile, no seed is significant under EWC ({{ tref('seeddm') }}).
+
+{{ figure('seeds', 'The QCNN under four seeds (violet crosses), the circle marking the seed of the main tables, against the other methods. Top: pooled violation rate divided by alpha. Bottom: pooled pinball loss divided by that of historical simulation. Seeds move the pooled results little.') }}
+
+{{ table('seedtable', T.seed_table(D), 'Pooled violation rate and pinball loss relative to historical simulation, for the four QCNN seeds and reference methods.') }}
+
+{{ table('seeddm', T.seed_dm_table(D), 'Pooled Diebold-Mariano p-values for the four QCNN seeds against three references (range over seeds).') }}
+
+**Negative VaR.** The networks can forecast a gain: `qcnn` produces a negative VaR on
+{{ F.neg_var.loc['qcnn', 'days'] }} days and `qcnn_w1000` on {{ F.neg_var.loc['qcnn_w1000', 'days'] }}, mostly after large
+shocks, when inputs fall far outside the training scale. They are kept as forecast and not clipped. No other
+method has any.
+
+# Performance
+
+The methods share a rolling engine, and the speed-ups of `docs/performance.md` leave the outputs bit-identical
+(golden tests). {{ tref('perf') }} gives the totals for three symbols (QQQ, KO, PG, with KO in brackets). The Student-t
+fit gains {{ PERF.rows['student_t']['speedup'].replace('**', '') }} from one scipy call for all levels, and the KDE HDI
+{{ PERF.rows['hdi_kde']['speedup'].replace('**', '') }} from smaller blocks (cache locality), a mirrored kernel, a flat
+gather and `scipy.fft`. The CNN gains little: convolution dominates, and the optimiser step is only 9% of a fit.
+Running symbols in worker processes took {{ PERF.serial|num(0) }} s serially and {{ PERF.parallel|num(0) }} s on
+{{ PERF.workers }} workers ({{ PERF.ratio|num(2) }}x), limited by the clock speed of the laptop under load. The
+full backtest (20 symbols, 8 methods) ran in {{ F.run_minutes|num(0) }} minutes on {{ F.n_jobs }} workers.
+
+{{ table('perf', T.performance_table(ROOT), 'Seconds per method, summed over QQQ, KO and PG (KO in brackets), before and after the optimisations of docs/performance.md. The CNN rows use a reduced configuration (the first 2751 returns).') }}
+
+# Limitations
+
+- **Survivorship.** The universe is today's large caps. Stocks that were delisted or left the indices are
+  absent, which probably understates the left tail. Results are not an estimate for a portfolio held in the
+  past.
+- **Data quality.** The prices are Yahoo Finance data through a third-party mirror. We dropped the
+  forward-filled rows and kept extreme returns. IBM's {{ (100 * F.ibm_min)|num(0) }}% log return on
+  {{ F.ibm_min_date }} (a simple return of {{ (100 * F.ibm_simple)|num(0) }}%) is a documented event: Fortune
+  (Sataua, 2026, see the references) reports a fall of about 25% on that day after a surprise earnings miss
+  announced ahead of the full second-quarter results. We did not verify SAP's {{ (100 * F.sap_min)|num(0) }}% on {{ F.sap_min_date }}
+  against a second source. It follows a zero-volume day, and the volume of the first five days of 2000 is
+  {{ F.sap_vol[0]|num(0) }} to {{ F.sap_vol[1]|num(0) }} times its 60-day median, so the whole first week looks unusual.
+  It stays in the first estimation windows of the 1000-day methods, and in the training window of `qcnn` until
+  about {{ F.sap_qcnn_until }}. It does not drive a headline result.
+- **Low power at $\alpha$ = 1%.** For independent days, {{ F.kupiec_n|thou }} of them per symbol, a 5% Kupiec test flags a
+  true rate 30% above $\alpha$ in {{ F.kupiec_power_13|pct(0) }} of samples and a rate 15% below it in only
+  {{ F.kupiec_power_085|pct(0) }}; a rate 20% above passes in {{ F.kupiec_pass_12|pct(0) }}. Pass counts are
+  descriptive.
+- **Multiple testing.** Hundreds of tests are run. Per-symbol p-values are not adjusted. Pooled
+  Diebold-Mariano tests use Holm over the pooled family only.
+- **Dependence.** The Kupiec and Christoffersen tests assume independent days, and the pooled versions also
+  independence across symbols. The bootstrap intervals and the EWC variance allow for dependence, but the
+  bootstrap is still somewhat narrow when dependence lasts more than a year, and EWC has low power.
+- **CNN: seeds.** The main tables use one seed. Three more seeds, run on all symbols, show that pooled
+  results are stable and that single-symbol statements are not. Four seeds give only a rough idea of the
+  spread. We did not tune the network or its seed.
+- **CNN: not the paper's setting.** We train one network per stock, the single-stock variant, not the paper's
+  network trained on 100 stocks at once. A cross-asset network might behave differently. The comparison with
+  `qcnn` also carries the confound of history and training budget.
+- **HDI.** The conditional test uses one flag (a detached lower piece) and one control. The empirical HDI
+  has a built-in finite-sample bias. A genuine lower-tail mode might exist on days the flag does not capture.
+- **Regimes** are defined from the data themselves (terciles of trailing volatility of the same universe) and
+  periods such as 2007 to 2012 are post-hoc.
+- **Not covered.** No GARCH or filtered historical simulation, which address volatility clustering directly,
+  no extreme value theory and no portfolio of positions.
+
+# Conclusions and outlook
+
+Volatility clusters, and a window of 1000 days does not know it. This one fact explains most of what we
+see. Every i.i.d. method under-reacts when turbulence starts and over-reacts when it ends. Historical simulation violates
+{{ F.hist_calm[0]|num(2) }} to {{ F.hist_calm[1]|num(2) }} times its nominal rate in calm days and
+{{ F.hist_turb[0]|num(2) }} to {{ F.hist_turb[1]|num(2) }} times in turbulent days, over the three levels. Violations
+cluster, the independence test fails nearly everywhere, and differences between methods are small compared
+with this common flaw.
+
+The HDI bound does not escape it. Its kernel version is as good as the plain quantile of the same kernel
+density in coverage, and slightly worse in loss. Following a detached lower piece of the density gives a bound that jumps with single returns, as in the 2022
+sliver, and whose extra conservatism the pinball loss does not reward. The flag fires on i.i.d. fat-tailed
+windows about as often as in the data. This
+does not refute the idea that tail modes carry information. It says that a window of 1000 daily returns of a
+single stock holds too few tail points to tell a mode from a few extreme days.
+
+The quantile CNN, which sees up to 2500 days, has the largest point-estimate change in loss ({{ F.qcnn_pinball_change|min|num(1) }}% to
+{{ F.qcnn_pinball_change|max|num(1) }}% against historical simulation). EWC does not confirm it, and a single episode
+gives it most of its advantage.
+The same network with the same data as the others is the worst of all. Whether it learns volatility dynamics
+that the rolling window cannot, or only profits from a longer memory in 2008, is not settled here, and the low
+power of the tests means that the data cannot separate most of the methods. The natural
+next experiments are the paper's cross-asset training, volatility-filtered baselines (GARCH and filtered
+historical simulation) to give the networks a fair rival, and expected-shortfall backtests. A fair verdict on
+the HDI hypothesis would use a model of the tail, such as extreme value theory, that can tell modes from
+noise.
+
+# Reproducibility, licence and authorship
+
+The code is MIT-licensed. The data come from TroveLedger (CC BY-NC-SA 4.0). The tables, figures and report
+that derive from it are distributed under the same licence: non-commercial use, with attribution and
+share-alike. Raw prices are not redistributed. The forecasts of the main run were produced at commit
+`{{ F.run_commit }}` ({{ F.manifest_run }}) and the tables at commit `{{ F.tables_commit }}`
+({{ F.manifest_tables }}), with seed {{ seed }}. To rebuild this report from saved outputs:
+`python -m tailrisk.report`. To regenerate the outputs, see the README.
+
+Developed by Dr. Alejo Nahuel Rossia, with the help of Claude Code.
+
+# References
+
+- Basel Committee on Banking Supervision. Minimum capital requirements for market risk, 2019 (Expected
+  Shortfall at the 97.5% level).
+- Christoffersen, P. F. (1998). Evaluating interval forecasts. *International Economic Review* 39(4), 841-862.
+- Coroneo, L. and Iacone, F. (2020). Comparing predictive accuracy in small samples using fixed-smoothing
+  asymptotics. *Journal of Applied Econometrics* 35(4), 391-409.
+- Diebold, F. X. and Mariano, R. S. (1995). Comparing predictive accuracy. *Journal of Business and
+  Economic Statistics* 13(3), 253-263.
+- Fissler, T. and Ziegel, J. F. (2016). Higher order elicitability and Osband's principle. *Annals of
+  Statistics* 44(4), 1680-1707.
+- Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of
+  Statistics* 6(2), 65-70.
+- Hyndman, R. J. (1996). Computing and graphing highest density regions. *The American Statistician*
+  50(2), 120-126.
+- Koenker, R. and Bassett, G. (1978). Regression quantiles. *Econometrica* 46(1), 33-50.
+- Kupiec, P. H. (1995). Techniques for verifying the accuracy of risk measurement models. *Journal of
+  Derivatives* 3(2), 73-84.
+- Lazarus, E., Lewis, D. J., Stock, J. H. and Watson, M. W. (2018). HAR inference: recommendations for
+  practice. *Journal of Business and Economic Statistics* 36(4), 541-559.
+- McNeil, A. J., Frey, R. and Embrechts, P. (2015). *Quantitative Risk Management*, revised edition.
+  Princeton University Press.
+- Müller, U. K. (2007). A theory of robust long-run variance estimation. *Journal of Econometrics* 141(2),
+  1331-1352.
+- Newey, W. K. and West, K. D. (1987). A simple, positive semi-definite, heteroskedasticity and
+  autocorrelation consistent covariance matrix. *Econometrica* 55(3), 703-708.
+- Patton, A. J., Ziegel, J. F. and Chen, R. (2019). Dynamic semiparametric models for expected shortfall
+  (and value-at-risk). *Journal of Econometrics* 211(2), 388-413.
+- Petneházi, G. (2019). Quantile convolutional neural networks for Value at Risk forecasting.
+  arXiv:1908.07978.
+- Politis, D. N. and Romano, J. P. (1992). A circular block-resampling procedure for stationary data. In
+  *Exploring the Limits of Bootstrap*, Wiley, 263-270.
+- Politis, D. N. and White, H. (2004). Automatic block-length selection for the dependent bootstrap.
+  *Econometric Reviews* 23(1), 53-70.
+- Sataua, T. (2026-07-15). IBM shares plunge 25% after CEO admits company fell behind. *Fortune*.
+  https://fortune.com/2026/07/15/ibm-stock-price-crash-25-percent-analyst-reaction/
+- Silverman, B. W. (1986). *Density Estimation for Statistics and Data Analysis*. Chapman and Hall.
+- Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. *Journal of
+  the American Statistical Association* 22(158), 209-212.
+- Zeiler, M. D. (2012). ADADELTA: an adaptive learning rate method. arXiv:1212.5701.
+- Data: TroveLedger, Traders-Lab, Hugging Face (CC BY-NC-SA 4.0), with prices from Yahoo Finance via
+  `yfinance`.
