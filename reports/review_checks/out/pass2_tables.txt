@@ -1,0 +1,125 @@
+== 0. manifest
+run commit 3d2151a 2026-12-08T22:29:29+00:00 dirty False
+tables ef900ba 2026-12-10T18:15:18+00:00
+total minutes 87.81963333333333 n_jobs 6
+methods ['historical', 'gaussian', 'student_t', 'hdi_empirical', 'hdi_kde', 'kde_quantile', 'qcnn', 'qcnn_w1000']
+
+== 1. Table 2 / abstract: pooled rates, bootstrap intervals, stars
+historical     1.30 [0.92, 1.80] | 2.84 [2.16, 3.67] | 5.27 [4.23, 6.46]
+gaussian       1.79 [1.29, 2.41]* | 2.83 [2.14, 3.66] | 4.34 [3.46, 5.37]
+student_t      1.27 [0.89, 1.79] | 2.83 [2.12, 3.69] | 5.28 [4.21, 6.49]
+hdi_empirical  1.45 [1.06, 1.96]* | 3.07 [2.34, 3.94] | 5.60 [4.51, 6.80]
+hdi_kde        1.19 [0.85, 1.61] | 2.73 [2.07, 3.50] | 5.13 [4.08, 6.30]
+kde_quantile   1.20 [0.85, 1.64] | 2.69 [2.04, 3.46] | 5.02 [4.00, 6.18]
+qcnn           1.47 [1.13, 1.89]* | 3.37 [2.76, 4.00]* | 6.19 [5.43, 7.08]*
+qcnn_w1000     1.86 [1.16, 2.81]* | 3.79 [2.81, 5.05]* | 6.62 [5.41, 8.03]*
+point estimate <= alpha: [('gaussian', 0.05)]
+bootstrap excludes alpha: [('gaussian', 0.01), ('hdi_empirical', 0.01), ('qcnn', 0.01), ('qcnn', 0.025), ('qcnn', 0.05), ('qcnn_w1000', 0.01), ('qcnn_w1000', 0.025), ('qcnn_w1000', 0.05)]
+bootstrap low > alpha for every exclusion: True
+pooled bb_block range 201 272
+per-symbol bb_block range 1 284 median 136.0
+hist 1% half-widths: Wilson 0.051, bootstrap 0.441 points
+Gaussian rate/alpha 1%: 1.794, 5%: 0.868
+n pooled [189862]
+
+== 2. Table 3: per-symbol pass counts (Kupiec p>=.05 / ind p>=.05 / alpha in bootstrap)
+NaN counts: kupiec_p 0 ind_p 0 alpha_in_bb 0
+historical     3 / 1 / 17 | 10 / 0 / 20 | 15 / 0 / 20
+gaussian       0 / 1 / 0 | 10 / 0 / 20 | 6 / 0 / 16
+student_t      6 / 1 / 17 | 9 / 0 / 20 | 13 / 0 / 20
+hdi_empirical  0 / 1 / 9 | 1 / 0 / 16 | 6 / 0 / 20
+hdi_kde        11 / 0 / 20 | 16 / 0 / 20 | 18 / 0 / 20
+kde_quantile   14 / 1 / 20 | 17 / 0 / 20 | 19 / 0 / 20
+qcnn           6 / 3 / 8 | 3 / 2 / 5 | 2 / 3 / 5
+qcnn_w1000     0 / 0 / 8 | 0 / 0 / 5 | 0 / 0 / 6
+independence: cells 480 pass 13 reject 467
+passes by method {'gaussian': 1, 'hdi_empirical': 1, 'historical': 1, 'kde_quantile': 1, 'qcnn': 8, 'student_t': 1}
+
+== 3. Table 5: pooled pinball, % vs historical, mean rank, wins vs historical
+historical     7.46 (+0.0%) | 13.82 (+0.0%) | 21.71 (+0.0%) | ranks 3.2 3.8 4.0 | wins vs hist [0, 0, 0]
+gaussian       7.70 (+3.2%) | 13.81 (-0.1%) | 21.78 (+0.3%) | ranks 6.7 3.4 5.0 | wins vs hist [1, 13, 7]
+student_t      7.55 (+1.2%) | 13.88 (+0.4%) | 21.71 (-0.0%) | ranks 4.7 4.6 3.5 | wins vs hist [3, 8, 11]
+hdi_empirical  7.56 (+1.3%) | 13.92 (+0.8%) | 21.82 (+0.5%) | ranks 4.9 6.1 5.5 | wins vs hist [2, 1, 4]
+hdi_kde        7.54 (+1.0%) | 13.88 (+0.4%) | 21.77 (+0.3%) | ranks 3.6 5.0 4.8 | wins vs hist [8, 3, 7]
+kde_quantile   7.44 (-0.3%) | 13.81 (-0.1%) | 21.70 (-0.1%) | ranks 2.5 2.9 3.5 | wins vs hist [16, 17, 14]
+qcnn           7.28 (-2.4%) | 13.38 (-3.2%) | 21.18 (-2.5%) | ranks 2.5 2.5 2.3 | wins vs hist [14, 14, 15]
+qcnn_w1000     8.26 (+10.7%) | 14.55 (+5.3%) | 22.39 (+3.1%) | ranks 7.9 7.8 7.5 | wins vs hist [0, 0, 1]
+alpha 0.01: lowest pooled pinball among 1000-day methods: kde_quantile; kde_q 7.4412 gauss 7.6995
+   HDI KDE / KDE quantile pinball - 1 = 1.30%
+   HDI KDE beats KDE quantile on 8 symbols
+alpha 0.025: lowest pooled pinball among 1000-day methods: gaussian; kde_q 13.8067 gauss 13.8058
+   HDI KDE / KDE quantile pinball - 1 = 0.53%
+   HDI KDE beats KDE quantile on 2 symbols
+alpha 0.05: lowest pooled pinball among 1000-day methods: kde_quantile; kde_q 21.7024 gauss 21.7806
+   HDI KDE / KDE quantile pinball - 1 = 0.31%
+   HDI KDE beats KDE quantile on 7 symbols
+
+== 4. Tables 6-7: pooled DM, Holm over 84 tests (own Holm)
+pooled rows 84 pairs per alpha {0.01: 28, 0.025: 28, 0.05: 28}
+alpha 0.01: NW<.05 15, NW Holm 6, EWC<.05 0, EWC Holm 0
+alpha 0.025: NW<.05 14, NW Holm 6, EWC<.05 0, EWC Holm 0
+alpha 0.05: NW<.05 16, NW Holm 8, EWC<.05 1, EWC Holm 0
+totals: NW 45 NW Holm 20 EWC 1 EWC Holm 0
+smallest EWC p:
+      alpha       method_a      method_b  mean_diff          dm_p     ewc_p  ewc_holm
+1448  0.050  hdi_empirical     student_t   0.000012  6.004286e-08  0.019728       1.0
+1763  0.050     qcnn_w1000     student_t   0.000066  3.066639e-09  0.063467       1.0
+314   0.010        hdi_kde  kde_quantile   0.000009  1.023979e-05  0.072094       1.0
+902   0.025        hdi_kde  kde_quantile   0.000007  1.257198e-03  0.076584       1.0
+188   0.010  hdi_empirical    historical   0.000009  4.380812e-03  0.090189       1.0
+1616  0.050     historical    qcnn_w1000  -0.000064  1.284765e-07  0.098996       1.0
+min EWC Holm p: 1.0
+  Holm within alpha 0.01 (28 tests): EWC survivors 0, NW survivors 8
+  Holm within alpha 0.025 (28 tests): EWC survivors 0, NW survivors 8
+  Holm within alpha 0.05 (28 tests): EWC survivors 0, NW survivors 10
+Table 7 (sign + : first method lower loss):
+  qcnn vs historical: + 0.328 / 0.613 | + 0.082 / 0.406 | + 0.073 / 0.405
+  qcnn vs kde_quantile: + 0.412 / 0.676 | + 0.091 / 0.431 | + 0.080 / 0.424
+  qcnn vs qcnn_w1000: + 0.002 / 0.235 | + 0.001 / 0.200 | + 0.001 / 0.171
+  hdi_kde vs kde_quantile: - 0.000 / 0.072 | - 0.001 / 0.077 | - 0.004 / 0.180
+  kde_quantile vs historical: + 0.062 / 0.392 | + 0.218 / 0.633 | + 0.236 / 0.687
+  hdi_empirical vs historical: - 0.004 / 0.090 | - 0.003 / 0.176 | - 0.001 / 0.128
+  student_t vs historical: - 0.085 / 0.273 | - 0.273 / 0.562 | + 0.691 / 0.871
+  qcnn_w1000 vs historical: - 0.000 / 0.164 | - 0.000 / 0.158 | - 0.000 / 0.099
+  qcnn_w1000 vs kde_quantile: - 0.000 / 0.169 | - 0.000 / 0.171 | - 0.000 / 0.121
+any qcnn pair with EWC p<.05: 0
+
+   pooled DM mean_diff (date-weighted) vs difference of pooled means (symbol-day weighted), qcnn - historical:
+   alpha 0.01: DM mean_diff -1.339e-5, pooled-table diff -1.813e-5
+   alpha 0.025: DM mean_diff -3.497e-5, pooled-table diff -4.379e-5
+   alpha 0.05: DM mean_diff -4.238e-5, pooled-table diff -5.345e-5
+
+== 5. per-symbol DM qcnn vs historical (+ = qcnn better)
+alpha 0.01: NW better 2 worse 0; EWC better 0 worse 0
+alpha 0.025: NW better 5 worse 0; EWC better 0 worse 0
+alpha 0.05: NW better 4 worse 0; EWC better 0 worse 0
+per-symbol DM rows: 1680  NW p<.05: 643  EWC p<.05: 60
+
+== 6. Table 8 FZ0 and ordering
+alpha 0.01: kde_quantile -2.6057, historical -2.5987, hdi_kde -2.5979, hdi_empirical -2.5755, student_t -2.5743, gaussian -2.4107
+alpha 0.025: kde_quantile -2.9191, historical -2.9157, hdi_kde -2.9106, student_t -2.9021, hdi_empirical -2.9018, gaussian -2.8697
+alpha 0.05: kde_quantile -3.1675, historical -3.1652, hdi_kde -3.1629, student_t -3.1587, hdi_empirical -3.1558, gaussian -3.1495
+qcnn fz0 NaN: True
+
+== 7. Table 10 HDI level columns
+hdi_empirical  0.01: level 1.03% rate 1.45% exp 1,950 viol 2,758 z 18.39 (mine 18.39) level_p 3.95e-67
+hdi_empirical  0.025: level 2.55% rate 3.07% exp 4,841 viol 5,827 z 14.37 (mine 14.37) level_p 3.82e-44
+hdi_empirical  0.05: level 5.08% rate 5.60% exp 9,643 viol 10,634 z 10.37 (mine 10.37) level_p 1.85e-24
+hdi_kde        0.01: level 0.95% rate 1.19% exp 1,798 viol 2,257 z 10.89 (mine 10.89) level_p 1.12e-25
+hdi_kde        0.025: level 2.51% rate 2.73% exp 4,765 viol 5,188 z 6.21 (mine 6.21) level_p 8.89e-10
+hdi_kde        0.05: level 5.06% rate 5.13% exp 9,600 viol 9,733 z 1.40 (mine 1.40) level_p 1.62e-01
+
+== 8. Kupiec power / pass probabilities, exact binomial, own LR
+n=9000: true rate 0.75 alpha: power 0.734, pass 0.266
+n=9000: true rate 0.85 alpha: power 0.329, pass 0.671
+n=9000: true rate 1.20 alpha: power 0.436, pass 0.564
+n=9000: true rate 1.30 alpha: power 0.755, pass 0.245
+n=9000: true rate 1.50 alpha: power 0.988, pass 0.012
+n=9493: true rate 0.75 alpha: power 0.740, pass 0.260
+n=9493: true rate 0.85 alpha: power 0.325, pass 0.675
+n=9493: true rate 1.20 alpha: power 0.472, pass 0.528
+n=9493: true rate 1.30 alpha: power 0.789, pass 0.211
+n=9493: true rate 1.50 alpha: power 0.992, pass 0.008
+
+== 9. scored days per symbol
+{'IBM': 10813, 'TXN': 10814, 'GE': 10814, 'BA': 10814, 'CAT': 10814, 'JNJ': 10814, 'MRK': 10814, 'KO': 10814, 'PG': 10814, 'MO': 10813, 'MCD': 10814, 'DIS': 10814, 'AXP': 10813, 'HAL': 10814, 'QQQ': 5964, 'SIE.DE': 6607, 'ALV.DE': 6555, 'DBK.DE': 6568, 'BAS.DE': 6549, 'SAP.DE': 6226}

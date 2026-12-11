@@ -1,0 +1,141 @@
+== 0. rebuild of pooled.csv from forecasts
+mismatches against pooled.csv (violations, pinball, fz0): 0  rows: 189862
+
+== 1. regimes (own implementation)
+symbol-days per regime: {'calm': 68257, 'middle': 60389, 'turbulent': 61216}  unlabeled: 0
+dates per regime: {'calm': 3663, 'middle': 3662, 'turbulent': 3662}
+calm historical 0.65 0.58 0.58| gaussian 0.97 0.61 0.48| student_t 0.65 0.60 0.60| hdi_empirical 0.74 0.65 0.63| hdi_kde 0.60 0.57 0.57| kde_quantile 0.60 0.55 0.55| qcnn 0.65 0.78 0.86| qcnn_w1000 0.73 0.78 0.83
+turbulent historical 2.21 1.86 1.63| gaussian 2.92 1.80 1.33| student_t 2.16 1.82 1.61| hdi_empirical 2.40 1.99 1.72| hdi_kde 1.98 1.79 1.58| kde_quantile 2.05 1.77 1.55| qcnn 2.78 2.18 1.78| qcnn_w1000 3.62 2.59 2.01
+qcnn/historical pinball ratio by regime, and the share of the total (symbol-day) pinball difference:
+  alpha 0.01: calm: ratio 0.932, diff -3.79e-5, share of total +75%; middle: ratio 0.973, diff -1.65e-5, share of total +29%; turbulent: ratio 1.002, diff +0.22e-5, share of total -4%
+  alpha 0.025: calm: ratio 0.931, diff -7.18e-5, share of total +59%; middle: ratio 0.979, diff -2.53e-5, share of total +18%; turbulent: ratio 0.984, diff -3.08e-5, share of total +23%
+  alpha 0.05: calm: ratio 0.954, diff -7.50e-5, share of total +50%; middle: ratio 0.988, diff -2.36e-5, share of total +14%; turbulent: ratio 0.980, diff -5.89e-5, share of total +36%
+  regime of 1987-10-19 turbulent
+  regime of 1987-10-20 turbulent
+  regime of 2008-09-29 turbulent
+  regime of 2008-10-15 turbulent
+  regime of 2020-03-09 turbulent
+  regime of 2020-03-12 turbulent
+  regime of 2020-03-16 turbulent
+  regime of 2026-07-14 turbulent
+
+== 2. sub-periods: mean pinball minus historical (1e-5)
+  0.01 qcnn         1984-94 +0.33 | 1995-2006 +3.81 | 2007-12 -19.58 | 2013-19 +0.39 | 2020-26 +0.85
+  0.01 qcnn_w1000   1984-94 +1.63 | 1995-2006 +1.80 | 2007-12 +35.73 | 2013-19 +1.60 | 2020-26 +6.36
+  0.01 kde_quantile 1984-94 +0.08 | 1995-2006 -0.27 | 2007-12 -0.88 | 2013-19 +0.01 | 2020-26 -0.19
+  share of qcnn's total advantage in 2007-12 at 0.01: 1.722; before 1984: 166 rows
+  share in 2008-09 alone: 1.162
+  0.025 qcnn         1984-94 +0.02 | 1995-2006 +3.99 | 2007-12 -33.69 | 2013-19 -0.89 | 2020-26 +0.51
+  0.025 qcnn_w1000   1984-94 +2.32 | 1995-2006 +2.43 | 2007-12 +28.54 | 2013-19 +1.41 | 2020-26 +7.33
+  0.025 kde_quantile 1984-94 +0.05 | 1995-2006 +0.01 | 2007-12 -0.61 | 2013-19 +0.02 | 2020-26 -0.21
+  share of qcnn's total advantage in 2007-12 at 0.025: 1.227; before 1984: 166 rows
+  share in 2008-09 alone: 0.867
+  0.05 qcnn         1984-94 +0.95 | 1995-2006 +4.18 | 2007-12 -40.41 | 2013-19 -1.02 | 2020-26 -0.11
+  0.05 qcnn_w1000   1984-94 +3.35 | 1995-2006 +3.27 | 2007-12 +20.76 | 2013-19 +1.23 | 2020-26 +8.97
+  0.05 kde_quantile 1984-94 +0.11 | 1995-2006 +0.00 | 2007-12 -0.72 | 2013-19 +0.15 | 2020-26 -0.30
+  share of qcnn's total advantage in 2007-12 at 0.05: 1.206; before 1984: 166 rows
+  share in 2008-09 alone: 0.907
+
+== 3. calendar years
+alpha 0.01: historical ratio>1 in 20 of 43 years, <0.5 in 11; max 8.29 in 2008; 1983 ratio 0.00 on 166 rows
+   all methods >1 in 1987/2008/2020: {1987: True, 2008: True, 2020: True}
+   2003: methods with ratio < 1: 8 of 8  (0.26, 0.46, 0.26, 0.30, 0.26, 0.26, 0.82, 0.40)
+   2004: methods with ratio < 1: 8 of 8  (0.16, 0.22, 0.18, 0.22, 0.18, 0.16, 0.16, 0.18)
+   2005: methods with ratio < 1: 8 of 8  (0.16, 0.22, 0.12, 0.16, 0.16, 0.16, 0.26, 0.22)
+   2006: methods with ratio < 1: 8 of 8  (0.28, 0.28, 0.18, 0.30, 0.22, 0.22, 0.36, 0.42)
+alpha 0.05: historical ratio>1 in 23 of 43 years, <0.5 in 10; max 3.69 in 2008; 1983 ratio 0.36 on 166 rows
+   all methods >1 in 1987/2008/2020: {1987: True, 2008: True, 2020: True}
+   2003: methods with ratio < 1: 8 of 8  (0.36, 0.29, 0.35, 0.36, 0.31, 0.34, 0.84, 0.52)
+   2004: methods with ratio < 1: 8 of 8  (0.12, 0.09, 0.12, 0.15, 0.11, 0.11, 0.33, 0.25)
+   2005: methods with ratio < 1: 8 of 8  (0.21, 0.12, 0.19, 0.23, 0.20, 0.19, 0.46, 0.52)
+   2006: methods with ratio < 1: 8 of 8  (0.29, 0.23, 0.30, 0.31, 0.28, 0.28, 0.41, 0.72)
+  years qcnn < historical at 0.01: 22 of 43
+  years hdi_kde < kde_quantile at 0.01: 14 of 43
+  years qcnn < historical at 0.025: 24 of 43
+  years hdi_kde < kde_quantile at 0.025: 16 of 43
+  years qcnn < historical at 0.05: 21 of 43
+  years hdi_kde < kde_quantile at 0.05: 15 of 43
+
+== 4. share of violations followed by another within 5 days
+  0.01: iid 4.9 | historical 29.0 | gaussian 32.1 | student_t 31.0 | hdi_empirical 30.0 | hdi_kde 29.5 | kde_quantile 28.9 | qcnn 25.7 | qcnn_w1000 39.2
+  0.025: iid 11.9 | historical 34.9 | gaussian 35.5 | student_t 36.0 | hdi_empirical 36.2 | hdi_kde 35.2 | kde_quantile 34.6 | qcnn 30.4 | qcnn_w1000 40.3
+  0.05: iid 22.6 | historical 41.7 | gaussian 39.4 | student_t 42.1 | hdi_empirical 43.1 | hdi_kde 41.6 | kde_quantile 41.0 | qcnn 37.9 | qcnn_w1000 45.0
+
+== 5. IBM paths at 1%
+  1987 crash: historical breached 10 of 136; mean VaR historical 3.5%, qcnn 3.5%, qcnn_w1000 3.1%
+  2008 crisis: historical breached 15 of 230; mean VaR historical 4.5%, qcnn 5.9%, qcnn_w1000 3.1%
+  2020 pandemic: historical breached 8 of 138; mean VaR historical 4.8%, qcnn 4.2%, qcnn_w1000 4.2%
+  2022 rate shock: historical breached 1 of 251; mean VaR historical 5.4%, qcnn 4.1%, qcnn_w1000 5.0%
+  2022: hdi_kde > 7% on 48 days, 2022-01-26 to 2022-04-06, contiguous: False, trading days in span 50; mean hdi 7.98% vs kde_q 5.68%
+   forecast 2022-01-26: window r[9607:10607] = 2018-02-06..2022-01-25; entered: 2022-01-25 r=+0.0550; left: 2018-02-05 r=-0.0417
+   forecast 2022-04-06: window r[9656:10656] = 2018-04-18..2022-04-05; entered: 2022-04-05 r=-0.0106; left: 2018-04-17 r=+0.0189
+   first day after spike 2022-04-07: entered 2022-04-06 r=+0.0039; left 2018-04-18 r=-0.0783; hdi_kde VaR 5.51%
+   10 lowest returns in the first spike window: 2020-03-12 -0.138, 2021-01-22 -0.104, 2021-10-21 -0.101, 2020-06-11 -0.096, 2020-03-16 -0.086, 2020-03-09 -0.081, 2018-10-17 -0.079, 2018-04-18 -0.078, 2020-10-20 -0.067, 2019-10-17 -0.057
+
+== 6. HDI-VaR vs matching quantile VaR (relative gap)
+  0.01 hdi_kde/kde_quantile: mean |gap| 6.7%, share HDI smaller 43.9%, median +0.98%
+  0.01 hdi_empirical/historical: mean |gap| 6.9%, share HDI smaller 62.2%, median -0.11%
+  0.025 hdi_kde/kde_quantile: mean |gap| 3.9%, share HDI smaller 54.5%, median -0.56%
+  0.025 hdi_empirical/historical: mean |gap| 5.9%, share HDI smaller 58.2%, median -0.82%
+  0.05 hdi_kde/kde_quantile: mean |gap| 3.9%, share HDI smaller 53.1%, median -0.40%
+  0.05 hdi_empirical/historical: mean |gap| 6.3%, share HDI smaller 56.0%, median -1.12%
+
+== 7. negative VaR days
+  historical: days 0, entries 0
+  gaussian: days 0, entries 0
+  student_t: days 0, entries 0
+  hdi_empirical: days 0, entries 0
+  hdi_kde: days 0, entries 0
+  kde_quantile: days 0, entries 0
+  qcnn: days 22, entries 24
+  qcnn_w1000: days 36, entries 47
+
+== 8. pooled FZ0 DM (own NW and EWC), Holm over 45
+  pairs 45: NW<.05 30, NW Holm 6, EWC<.05 4, EWC Holm 0
+    alpha           a             b      mean      nw_p     ewc_p      nw_h     ewc_h
+30   0.05  historical      gaussian -0.014855  0.000295  0.012248  0.012400  0.526673
+35   0.05    gaussian     student_t  0.009925  0.000016  0.040627  0.000727  1.000000
+37   0.05    gaussian       hdi_kde  0.013539  0.000031  0.001445  0.001367  0.065003
+38   0.05    gaussian  kde_quantile  0.017463  0.000110  0.008242  0.004729  0.362643
+  Gaussian pairs: EWC p range 0.001 - 0.263
+
+== 9. own pooled pinball DM vs dm_pairwise.csv (3 pairs)
+  historical-qcnn 0.01: NW 0.3276 (csv 0.3276), EWC 0.6127 (csv 0.6127)
+  historical-qcnn 0.025: NW 0.0822 (csv 0.0822), EWC 0.4061 (csv 0.4061)
+  historical-qcnn 0.05: NW 0.0730 (csv 0.0730), EWC 0.4047 (csv 0.4047)
+  hdi_kde-kde_quantile 0.01: NW 0.0000 (csv 0.0000), EWC 0.0721 (csv 0.0721)
+  hdi_kde-kde_quantile 0.025: NW 0.0013 (csv 0.0013), EWC 0.0766 (csv 0.0766)
+  hdi_kde-kde_quantile 0.05: NW 0.0037 (csv 0.0037), EWC 0.1803 (csv 0.1803)
+  qcnn-qcnn_w1000 0.01: NW 0.0017 (csv 0.0017), EWC 0.2349 (csv 0.2349)
+  qcnn-qcnn_w1000 0.025: NW 0.0008 (csv 0.0008), EWC 0.1998 (csv 0.1998)
+  qcnn-qcnn_w1000 0.05: NW 0.0006 (csv 0.0006), EWC 0.1710 (csv 0.1710)
+
+== 10. seeds
+  seed 0: rates 1.47% 3.37% 6.19% | pinball ratio 0.976 0.968 0.975
+  seed 1: rates 1.45% 3.40% 6.22% | pinball ratio 0.964 0.961 0.971
+  seed 2: rates 1.53% 3.47% 6.25% | pinball ratio 0.978 0.975 0.981
+  seed 3: rates 1.47% 3.36% 6.18% | pinball ratio 0.967 0.959 0.968
+  rate spread at 0.01: 0.077 points
+  rate spread at 0.025: 0.110 points
+  rate spread at 0.05: 0.071 points
+  cells 60: all 4 better 30, none 2, mixed 28
+  vs historical 0.01: NW 0.106-0.401  EWC 0.424-0.630
+  vs historical 0.025: NW 0.028-0.190  EWC 0.301-0.486
+  vs historical 0.05: NW 0.028-0.192  EWC 0.313-0.514
+  vs kde_quantile 0.01: NW 0.138-0.501  EWC 0.473-0.707
+  vs kde_quantile 0.025: NW 0.031-0.212  EWC 0.321-0.520
+  vs kde_quantile 0.05: NW 0.031-0.212  EWC 0.330-0.541
+  vs qcnn_w1000 0.01: NW 0.001-0.002  EWC 0.198-0.235
+  vs qcnn_w1000 0.025: NW 0.000-0.002  EWC 0.168-0.206
+  vs qcnn_w1000 0.05: NW 0.000-0.002  EWC 0.139-0.189
+
+== 11. the IBM 2026-07-14 and SAP.DE 2000-01-03 returns in the scores
+  IBM 2026-07-14: r = -0.2905; scored: True
+    0.01: violations historical=1 gaussian=1 student_t=1 hdi_empirical=1 hdi_kde=1 kde_quantile=1 qcnn=1 qcnn_w1000=1; pinball hist 0.2303, qcnn 0.2395, share of pooled sum of (qcnn-hist): -0.003
+    0.025: violations historical=1 gaussian=1 student_t=1 hdi_empirical=1 hdi_kde=1 kde_quantile=1 qcnn=1 qcnn_w1000=1; pinball hist 0.2513, qcnn 0.2506, share of pooled sum of (qcnn-hist): +0.000
+    0.05: violations historical=1 gaussian=1 student_t=1 hdi_empirical=1 hdi_kde=1 kde_quantile=1 qcnn=1 qcnn_w1000=1; pinball hist 0.2540, qcnn 0.2520, share of pooled sum of (qcnn-hist): +0.000
+    returns around it: 2026-07-09 -0.0226, 2026-07-10 -0.0266, 2026-07-13 +0.0092, 2026-07-14 -0.2905, 2026-07-15 -0.0274, 2026-07-16 +0.0365, 2026-07-17 -0.0296
+    days whose 1000-day window contains it: 2026-07-15 to 2026-11-13; 2500-day window until 2026-11-13
+  SAP.DE 2000-01-03: r = -0.2611; scored: False
+    returns around it: 1999-12-28 +0.0064, 1999-12-29 +0.0273, 1999-12-30 -0.0021, 2000-01-03 -0.2611, 2000-01-04 -0.0486, 2000-01-05 -0.1286, 2000-01-06 +0.0319
+    days whose 1000-day window contains it: 2000-01-04 to 2004-01-27; 2500-day window until 2009-12-15

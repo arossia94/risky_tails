@@ -520,3 +520,440 @@ Both are documented in the method explainers. They should be mentioned in any he
 15. **L7.** Negative CNN VaRs (18 / 32 days) are real extrapolation after shocks, not an artefact.
 16. **L8.** student_t's 5-day refit and the CNN's stale validation block are fairness notes. Both are
     documented.
+
+# Pass 2: claims check of the report and the notebook
+
+Reviewer: same independent reviewer as Pass 1. Date 2026-12-11. Checked: `reports/report.md` (and `report.tex`,
+`report.pdf`, built from the same source), `notebooks/overview.ipynb` with its saved outputs, the 16 figures in
+`reports/figures/`, and the report sources (`src/tailrisk/report/`, `src/tailrisk/plots.py`). The numbers were
+checked against the tables of `ef900ba` (forecasts of `3d2151a`), so this pass supersedes the stale numbers
+quoted in Pass 1.
+
+New check scripts, all with their own loader, scoring, Newey-West, EWC, Holm and bootstrap code (none
+imports `tailrisk.report`):
+
+| script | what it checks | output |
+|---|---|---|
+| `pass2_tables.py` | every number that comes from `reports/backtest/*.csv`: Tables 2, 3, 5, 6, 7, 8, 10, the abstract, the Kupiec power sentence | `out/pass2_tables.txt` |
+| `pass2_forecasts.py` | numbers computed from the stored forecasts: rebuild of `pooled.csv`, regimes, sub-periods, years, gap shares, IBM paths, HDI gaps, negative VaRs, FZ0 DM with Holm, seeds, the two extreme returns | `out/pass2_forecasts.txt` |
+| `pass2_extra.py` | the raw data around IBM 2026-07-14 and SAP.DE 2000-01-03 (returns and relative volume only, no prices), the 2022 IBM episode, crash-onset regimes, period x regime split of the CNN's edge | `out/pass2_extra.txt` |
+| `pass2_detached.py` | the new "detached lower piece" test: the flag re-derived with an independent HDR, the size of the flagged pieces, the flag's rate on i.i.d. unimodal data, its persistence | `out/pass2_detached.txt` |
+| `pass2_bootstrap.py` | robustness of the Table 2 stars to the bootstrap block length | `out/pass2_bootstrap.txt` |
+
+## Verdict in brief
+
+- **The numbers are right.** Every table cell and every number in the prose that I recomputed matches, with
+  one exception of wording (P2-M1). The stored forecasts rebuild `pooled.csv` exactly (0 mismatches over
+  189,862 rows x 8 methods x 3 levels). My own NW and EWC reproduce `dm_pairwise.csv`. My own Holm gives the
+  same 45 / 20 / 1 / 0 counts. FZ0 DM (30 / 6 / 4 / 0), regimes, sub-periods, years, gap shares, seed tables,
+  the Kupiec 53% and the negative-VaR counts all reproduce.
+- **The HDI rows are read correctly.** They are scored at nominal alpha (Table 2, Figure 7, Kupiec), and their
+  implied level is shown next to the rate, never in its place (Table 10, the diamonds of Figure 7). The level
+  test is called a diagnostic, approximate and descriptive. I found no place where the two are confused.
+- **The history caveat for `qcnn` is present** wherever `qcnn` is ranked: abstract, pinball paragraph, CNN
+  section, conclusions, labels "(2500 d)" in every table and figure, and the notebook. Two general sentences
+  contradict it (P2-M2).
+- **Limitations are stated**: survivorship, data quality, power, multiplicity, dependence, seeds, the paper's
+  setting, the HDI test's scope and post-hoc periods.
+- **No High findings.** What needs fixing is a handful of sentences that the build-time checks do not test
+  (P2-M1, P2-M2), the explanation of the 2022 HDI episode (P2-M3), and two additions to the new detached-piece
+  test (P2-M4). None of them changes a conclusion of the report. The test's missing null in fact supports the
+  report's reading of the HDI hypothesis.
+
+## Ranked findings
+
+Severity as in Pass 1: **High** = a reader is likely to take away a wrong conclusion; **Medium** = a false or
+misleading statement with limited effect on the conclusions; **Low** = wording, precision or hygiene.
+
+### P2-M1. "Negative only in 2007 to 2012" is false at 2.5% and 5% (Medium)
+
+**Claim.** CNN section, "One episode": "The mean pinball difference of `qcnn` against historical simulation,
+by sub-period (Table 12), is negative only in 2007 to 2012." The notebook (section 4.6) repeats it, directly
+under the same table.
+
+**Evidence** (`out/pass2_forecasts.txt`, section 2; Table 12 itself). qcnn minus historical, 1e-5:
+
+| alpha | 1984-94 | 1995-2006 | 2007-12 | 2013-19 | 2020-26 |
+|---|---|---|---|---|---|
+| 1% | +0.33 | +3.81 | -19.58 | +0.39 | +0.85 |
+| 2.5% (not in Table 12) | +0.02 | +3.99 | -33.69 | **-0.89** | +0.51 |
+| 5% | +0.95 | +4.18 | -40.41 | **-1.02** | **-0.11** |
+
+At 5% the table printed right under the sentence shows two other negative cells. The conclusion the sentence
+supports is still right: the 2007-12 share of the total advantage is 172% / 123% / 121%, and 2008-09 alone
+carries 116% / 87% / 91%.
+
+**Failure scenario.** A reader checks the sentence against Table 12, finds -1.0 and -0.1 at 5%, and stops
+trusting the "generated, never typed" numbers. `facts.py` checks only `share > 1`, not this sentence.
+
+**Fix.** "is clearly negative only in 2007 to 2012; elsewhere it is small and mostly positive", and add the
+sign pattern to `check_claims`.
+
+### P2-M2. Two general sentences say every method sees only the last 1000 returns (Medium)
+
+**Claims.**
+- Report, Notation: "Every method gets the last 1000 returns before t and nothing else: it never sees the
+  full series, which rules out look-ahead by construction."
+- Report, Evaluation protocol: "For each symbol and day t >= 1001, each method forecasts from the previous
+  1000 returns."
+- Notebook, section 1: "Each forecast uses only the last 1000 returns of the same stock." (The same cell
+  then introduces `qcnn` with up to 2500 days.)
+- Notebook, section 3: "Every method sees the last 1000 returns before day t and nothing else. The engine
+  enforces it."
+
+**Evidence.** `qcnn` trains on up to 2500 days (the decision of 2026-12-03, the manifest, and the report's own
+CNN section). Student-t uses a fit up to 4 days old, and the CNNs weights up to 250 days old, so even
+"forecasts from the previous 1000 returns" is loose.
+
+**Failure scenario.** The decision requires the report to say that `qcnn` sees more history. A reader who reads
+the Methods first takes the head-to-head as equal-information, the confound this project took care to
+disclose. Pass 1 (H2, M2) asked for the caveat "in the same sentence as any ranking claim". Here the general
+statement denies it.
+
+**Fix.** "Every method gets only returns before t (at most the last 1000; `qcnn` up to 2500), which rules
+out look-ahead by construction."
+
+### P2-M3. The 2022 IBM episode is a knife-edge sliver, not a crash in the window (Medium)
+
+**Claims.**
+- "One symbol in detail": "In early 2022 the HDI KDE jumps to 8.0% for 48 trading days (2022-01-26 to
+  2022-04-06) ... On all of these days the lower end of its region sits on a piece detached from the main
+  body, which is the mechanism of the hypothesis under test."
+- HDI section: "the flag typically marks the days after a crash has entered the window and before it leaves
+  it. The bound then behaves like a more conservative VaR for as long as the crash stays in the window, which
+  Figure 14 shows for 2022."
+
+**Evidence** (`out/pass2_extra.txt`, section 2, regions from the method's own `kde_hdr`):
+
+| forecast day | HDI KDE 1% VaR | KDE quantile | lowest region pieces (%) |
+|---|---|---|---|
+| 2022-01-25 | 5.48% | 5.68% | (-5.48, -5.45), (-5.18, 5.00) |
+| 2022-01-26 | 7.97% | 5.68% | **(-7.97, -7.96)**, (-5.54, -5.37), (-5.22, 5.03) |
+| 2022-01-27 | 5.54% | 5.68% | (-5.54, -5.36), (-5.22, 5.03) |
+| 2022-04-06 | 8.01% | 5.68% | **(-8.01, -7.91)**, (-5.55, -5.41), (-5.16, 5.03) |
+| 2022-04-07 | 5.51% | 5.45% | (-5.51, -5.47), (-5.14, 5.02) |
+
+- The piece that moves the VaR by 2.5 points is 0.01 to 0.1 points wide. It is the KDE bump of four returns
+  between -8.6% and -7.8% (2020-03-16, 2020-03-09, 2018-10-17, 2018-04-18), and it pokes just above the HDR
+  level. Its mass is negligible.
+- It switches on when the window drops a -4.2% return (2018-02-05) and adds a +5.5% one (2022-01-25). So
+  removing a loss from the window raises the VaR by 2.5 points. It switches off when 2018-04-18 (-7.8%) leaves the
+  window. It also switches off for 2022-01-27 and 01-28, so the "48 trading days" are 48 of the 50 in the
+  span, not a block.
+- The 2020 crash (-13.8% on 2020-03-12) is in every one of these windows, from March 2020 to 2024. The
+  episode lasts 48 days, so the crash staying in the window does not explain it.
+
+**Failure scenario.** The author's hypothesis is that the bound picks up lower-tail modes. The report presents
+this episode as "the mechanism of the hypothesis under test" and as an example of "a crash staying in the
+window". A reader concludes that the HDI-VaR responds to tail events. In this example it responds instead to a
+grid-scale threshold crossing, and it is not monotone in the data. That property of the HDI-VaR as a risk
+measure is worth stating in its own right.
+
+**Fix.** Describe the 2022 episode as what it is: a zero-mass sliver, a flag that switches with returns
+unrelated to the tail, and a VaR that rises when a loss leaves the window. Drop the reference to Figure 14
+from the "crash stays in the window" sentence, or use an episode that shows it. The 2022 sliver is atypical:
+only 9% of flagged pieces are narrower than a quarter bandwidth (P2-M4).
+
+### P2-M4. The new "detached lower piece" test is sound but lacks its own null (Medium-Low; new methodology)
+
+The test is the reporter's own and is not in `docs/`, so I reviewed it as new methodology
+(`analysis.detached_lower_flags`, `detached_split`, `detached_contribution_test`; `out/pass2_detached.txt`).
+
+**What is right.**
+- **The flag is predictable.** It is computed from the 1000 returns before t with the same KDE, grid and HDR
+  level as `KDEHDI`. My independent exact-KDE HDR reproduces the cached flag on 1000/1000, 997/1000 and
+  1000/1000 sampled symbol-days.
+- **The comparison is legitimate.** Comparing losses conditional on a predictable flag is a valid design.
+- **The contribution test is a valid DM.** It averages `d_t * flag_t` across symbols and runs DM on that
+  series, and it reports EWC.
+- **The conclusion holds.** "Following the detached pieces did not improve the forecasts" is supported.
+- **Most flagged pieces are real clusters.** At 1% the lowest piece has a median width of 1.3 bandwidths,
+  a median KDE mass of 0.22% (about a fifth of alpha) and about 5 returns. Only 9% are slivers narrower than
+  a quarter bandwidth.
+
+**What is missing or over-read.**
+1. **The flag has no null.** The caution compares with the "more than one piece" shares of `hdi_bound.md`
+   (34% for t4, 50% for IBM). That is a different statistic: it also counts upper pieces. The flag itself,
+   on i.i.d. windows of 1000 (300 each, own HDR), at 1% / 2.5% / 5%:
+
+   | data | 1% | 2.5% | 5% |
+   |---|---|---|---|
+   | i.i.d. normal | 0.3% | 0.0% | 0.0% |
+   | i.i.d. t5 | 15.7% | 1.3% | 0.0% |
+   | i.i.d. t4 | 22.0% | 2.0% | 0.3% |
+   | i.i.d. t3 | 37.7% | 7.7% | 0.7% |
+   | **real data, all symbols** | **24.0%** | **5.0%** | **0.8%** |
+
+   The pooled frequency is what a unimodal law with 3 to 4 degrees of freedom produces (IBM's fitted nu is
+   3.3). This supports the report's reading and should replace the mismatched comparison.
+2. **The per-symbol lead is pooled away.** IBM at 5% (6.7%, against 0.3-0.7% for t3/t4) and QQQ at 2.5%
+   (11.4%, against 7.7% for t3) exceed the null. That is the one signal `hdi_bound.md` section 9 calls "the
+   kind of signal the hypothesis needs". The pooled split dilutes it, and the report does not mention it.
+3. **The effective sample is small.**
+   - The 45,621 flagged symbol-days at 1% form 468 runs, with a median length of 23 days; 27% of runs last
+     5 days or less.
+   - 62% of the flagged days fall in runs longer than 250 days.
+   - So the rates and losses on flagged days rest on a few dozen long episodes. The EWC contribution test
+     allows for that. The rate columns of Table 11, and the "better calibration" read from them, do not (see
+     also P2-L1.9).
+4. **The bound is unstable.** On the 928 days where the 1% flag switches, the HDI-VaR moves by a median 8.6%
+   (90th percentile 27%) from one day to the next. The 99th percentile of the KDE quantile's daily move is
+   2.8%. Pinball loss does not price this instability, but a risk number that jumps by a quarter from one day
+   to the next is a practical cost. It deserves a sentence.
+
+**Failure scenario.** A reader takes "a detached lower piece on 24% of symbol-days" as evidence of frequent
+lower-tail modes, when the same flag fires on 22-38% of i.i.d. t4/t3 windows. Or the reader reads Table 11's
+0.95% against 1.13% on 45,621 days as a precise difference.
+
+**Fix.**
+- Add the i.i.d. t3/t4 flag rates next to Table 11.
+- Report the run structure.
+- Mention the IBM 5% excess as the open lead.
+- Replace "34% of Student-t(4) windows ... against 50% of the sampled IBM windows" with the flag's own null.
+
+### P2-M5. "The quantile CNN is the only method that moves the loss" over-reads point estimates (Low-Medium)
+
+**Claims.**
+- Conclusions: "The quantile CNN is the only method that moves the loss".
+- Notebook conclusion 3, the same.
+- Significance paragraph: "the tests that treat weeks as independent find differences that vanish when
+  long-lasting dependence is allowed for".
+
+**Evidence** (`out/pass2_tables.txt`, section 4).
+- Under EWC, no `qcnn` or `qcnn_w1000` comparison has p < 0.05. `qcnn` against historical simulation has
+  p = 0.61 / 0.41 / 0.40, and `qcnn_w1000` against historical p = 0.16 / 0.16 / 0.10.
+- Over all 84 pooled pinball tests, EWC rejects 1 at 5% unadjusted (hdi_empirical against student_t at 5%,
+  p = 0.020). That is fewer than the 4.2 expected under a global null.
+- Per symbol, EWC rejects 60 of 1,680 tests (3.6%), against 643 under NW.
+- This is the low-power signature the docs describe (EWC power 18% for delta = 0.10 in the 500/150-day
+  simulation). The notebook says it well: "the data cannot separate most of these methods".
+
+**Failure scenario.** "Moves the loss" and "vanish" read as findings ("the CNN changes the loss; the other
+differences are not there"), when the data cannot tell. The coordinator's rule is that pinball conclusions
+rest on `ewc_p`. Under it, neither the CNN's gain nor its absence elsewhere is established.
+
+**Fix.**
+- Conclusions: "The quantile CNN has the largest point-estimate change in loss (-2.4% to -3.2%), not
+  significant under EWC, and one episode gives it most of it."
+- Significance paragraph: "differences that EWC does not confirm" instead of "vanish".
+
+### P2-M6. The empirical HDI's excess over its level is not "mostly clustering" (Low-Medium)
+
+**Claim.** HDI section: "The excess comes mostly from the clustering seen in every 1000-day method. For the
+empirical HDI it has a second source: on i.i.d. data the sample HDI violates 0.2 to 0.4 points more often than
+its own level, because the interval is chosen on the same points that define its level."
+
+**Evidence.**
+- Table 10: realised minus implied level for hdi_empirical is 0.42 / 0.52 / 0.52 points.
+- The i.i.d. gap is 0.22 / 0.28 / 0.36 points (normal) and 0.20 / 0.25 / 0.30 (t3) (`hdi_bound.md` section 7;
+  Pass 1 M1).
+- So the built-in bias is 40-70% of the empirical HDI's excess: not a second source next to "mostly
+  clustering", but the larger part.
+- Of the 0.2-0.4 points, about 0.1 is the order-statistic offset, which historical simulation shares. The
+  rest is the selection effect the sentence names. So "this is why the empirical HDI has a higher pooled rate
+  than historical simulation" is right only for the selection part.
+
+**Failure scenario.** A reader attributes the empirical HDI's level-test z of 18 / 14 / 10 to volatility
+clustering, as for every method. About half of it would appear on i.i.d. data.
+
+**Fix.** "For the KDE HDI the excess is mostly clustering. For the empirical HDI about half of it is a
+finite-sample bias of the estimator (0.2-0.4 points on i.i.d. data: an order-statistic offset that historical
+simulation shares, plus a selection effect that it does not)."
+
+### P2-M7. IBM's -29% on 2026-07-14 is verifiable and genuine (Low-Medium)
+
+**Claim.** Limitations, and notebook section 2: "We could not verify them against a second source"
+(IBM 2026-07-14 and SAP.DE 2000-01-03). The notebook says "we found no second source".
+
+**Evidence.**
+- IBM: contemporaneous press reports a fall of about 25% on 14 July 2026 after preliminary Q2 results
+  (revenue $17.2bn against about $17.9bn expected), the largest one-day fall in the company's history.
+  Sources: Axios (axios.com/2026/07/14/ibm-stock-ai-arvind-krishna); Fortune
+  (fortune.com/2026/07/15/ibm-stock-price-crash-25-percent-analyst-reaction).
+  - The log return of -0.2905 is a simple return of -25.2%, which matches.
+  - The data agree. The day opens with a log gap of -0.25 on 9.8 times the usual volume, and the price does not
+    revert (next days -2.7%, +3.7%, -3.0%).
+  - The return is a genuine shock. It is scored: all 8 methods violate at all three levels, and its share of
+    the pooled qcnn-minus-historical pinball sum is -0.3% at 1% and 0.0% at 2.5% and 5%, so negligible.
+  - It enters IBM's windows for the last 85 forecasts (2026-07-15 to 2026-11-13).
+- SAP.DE 2000-01-03 stays unverified. A web search finds no report of the move.
+  - The data show -26.1% after a dropped zero-volume 1999-12-31, then -4.9% and -12.9%, then +3.2% and
+    +19.3%.
+  - Volume jumps to 5-22 times its median of the 60 days before and stays 7.6 times higher afterwards. That looks like a
+    change in the quoted line (SAP had ordinary and preference shares until 2001) rather than a firm event.
+  - The report's "may be a data artefact" is fair. But the whole first week is suspect, not one day.
+- "It stays in SAP's first estimation windows" holds for the 1000-day methods (forecasts to 2004-01-27).
+  `qcnn` keeps it in its training set until about 2009-12. SAP.DE contributes against `qcnn` in 2007-12
+  (+3% of that period's sum), so it does not drive the headline.
+
+**Failure scenario.** A reader of a public report sees a -29% IBM day labelled "not verified" next to a
+suspected artefact, and suspects the data source of IBM's largest move in the sample. The
+opposite is true.
+
+**Fix.** Say that the IBM move is a documented event (preliminary Q2 results, about -25% simple, the log return
+-29%), and keep SAP as unverified. State that SAP's first week of 2000 is suspect and that the 2500-day
+`qcnn` keeps it in training until 2009. The Figure 2 caption could say "log return" so that -29% and the press
+figure of 25% are not read as a contradiction.
+
+### P2-L1. Smaller wording and precision points (Low)
+
+1. **Crash onsets and regimes.** "The regimes are defined before each forecast, so the first days of a
+   crash fall in the calm or middle group." This is true for some crashes and false for others
+   (`out/pass2_extra.txt`, section 3).
+   - Calm or middle: 2020-02-24 and 02-27, 2018-02-05, 2015-08-24, 2011-08-04 and 08-08, 2007-02-27.
+   - Turbulent: 1987-10-16 and 10-19, 2008-09-15 (Lehman), 1998-08-04, 2001-09-17.
+   - 27 of the 30 worst equal-weighted days are labelled turbulent.
+
+   Say "can fall".
+2. **Where the CNN gains.** "The gain of `qcnn` in pinball loss comes mainly in calm days" is true in ratio
+   (0.932 against 1.002 at 1%) and in total (calm days give 75% / 59% / 50% of the total difference). The
+   period x regime split shows that the picture has two parts (`out/pass2_extra.txt`, section 4; shares of
+   the total at 1%):
+   - 2007-12 turbulent days give +104%;
+   - turbulent days elsewhere give -108%.
+
+   `qcnn` is much better than historical simulation in the 2008 turbulence and much worse in the other
+   turbulent spells. The regime and the sub-period statements need each other to be read correctly.
+3. **Mechanical clustering.** "The shares also rise with the violation rate, so part of the ordering is
+   mechanical" is wrong for `qcnn`. It violates more than historical simulation (1.47% against 1.30%) yet has
+   the lowest share (25.7% against 29.0%). Its low clustering is the opposite of mechanical. The notebook
+   says outright "part of the ranking (`qcnn` lowest, `qcnn_w1000` highest) is mechanical".
+4. **EWC size range.** "EWC in 6.5% to 8.5%" is the range over all B in `backtesting.md`. For the B = 16
+   that the report uses it is 6.5% to 7.5% (8.5% is the B = 24 column). `quoted.py` checks that the
+   evidence line exists, not which column the value comes from.
+5. **Seed spread.** "The pooled rates differ by at most 0.07 points at 5%" quotes the level with the
+   smallest spread. The spreads are 0.077 / 0.110 / 0.071 points at 1% / 2.5% / 5%.
+6. **Figure 11 and Table 5 weight days differently.** Figure 11's cells are the date-weighted DM
+   `mean_diff` divided by the symbol-day-weighted historical loss. Table 5's differences are
+   symbol-day-weighted. For qcnn against historical at 1%, Figure 11 shows about -1.8% and Table 5 shows
+   -2.4%. The DM tests test the date-weighted mean. The report should say so once.
+7. **Per-symbol bootstrap blocks.** The per-symbol bootstrap uses automatic blocks of 1 to 284 days. For
+   seven `qcnn` rows the rule picks blocks of 1-13 days, because qcnn's violations are the least
+   autocorrelated. Those intervals are Wilson intervals in practice, and six of the seven exclude alpha.
+   - The rows: JNJ, PG, MO and DBK.DE at 5%; MCD, ALV.DE and SAP.DE at 2.5%.
+   - Effect: `qcnn`'s 8 / 5 / 5 in the bootstrap column of Table 3 is partly an artefact of block
+     selection.
+   - Also, "blocks of 201 to 272 days" in the protocol is the range of the pooled rows only.
+8. **Kupiec sentence.**
+   - The number is right. At n = 9,493 a true rate of 1.2% passes the 5% Kupiec test with probability
+     0.528 (own exact binomial).
+   - It assumes independent days. Say so, because the next figure's caption explains that clustering
+     inflates the rejections.
+   - "Passes at 1%" can be read as a 1% test size. "At alpha = 1%" is unambiguous.
+   - The same paragraph area quotes 76% power at about 9,000 days, which is 79% at 9,493 days. Harmless,
+     but the two sentences use different n.
+9. **"The better calibration on these days"** (detached days) is close to mechanical. On flagged days the
+   HDI VaR is above the quantile VaR (ratio 1.11), so its violations are nearly a subset of the quantile's.
+   With every method over-violating, the more conservative bound is closer to 1% by construction. Only the
+   pinball comparison is informative, and the report does give it.
+10. **The 2022 run** is "48 trading days" out of 50 in the span (see P2-M3).
+11. **"Six simple estimators and a small neural network forecast both"** (VaR and ES). The CNN forecasts
+    VaR only.
+12. **Notebook, section 2.** "The largest autocorrelation of IBM returns over 60 lags is 0.035, about the 95%
+    band of ±0.018." That is about twice the band. The report says "against".
+13. **Skewness.** Sample skewness of data with kurtosis 64 is set by one or two days. PG's -2.16 comes
+    largely from 2000-03-07. "The most skewed is PG" is a statement about one day.
+14. **The abstract says the HDI KDE "is slightly worse in pinball loss"** without the EWC qualifier the body
+    gives (p = 0.07 / 0.08 / 0.18). Add "(not significant under EWC)".
+
+### P2-L2. The build-time checks test less than the text says (Low; process)
+
+`facts.py` turns about 80 statements into assertions. Most do test the sentence they guard. The ones that
+do not:
+
+| text | check | gap |
+|---|---|---|
+| "negative only in 2007 to 2012" | `qcnn_share_0712 > 1` | does not test the sign per period (P2-M1) |
+| "the first days of a crash fall in the calm or middle group" | none | false for 1987 and 2008 (P2-L1.1) |
+| "for 48 trading days (2022-01-26 to 2022-04-06)" | `flagged == 1.0`, `hdi > 1.3 * control` | contiguity not tested |
+| "part of the ordering is mechanical" | none | wrong for `qcnn` (P2-L1.3) |
+| "The QCNN violates most" | `qcnn_w1000` max at every alpha; `qcnn` vs the rest only at 1%, Gaussian excepted | `qcnn` is not the maximum at 1% (Gaussian 1.79%); the bullet heading is wider than the check |
+| "The kernel methods are closest to nominal" | a kernel method is closest *above* alpha | weaker than the text; it holds anyway |
+| "No QCNN difference is significant under EWC" | tests `qcnn` pairs only | `qcnn_w1000` pairs untested; true (0 of 13) |
+| quoted docs numbers (`quoted.py`) | the evidence line exists | not which column, nor that it is the min/max of the set (P2-L1.4) |
+
+The detached-flag cache (`reports/forecasts/_cache/detached_lower.parquet`) is keyed only on the number of
+symbols and returns (`"20-209862"`). A change to `KDEHDI` (grid, bandwidth, padding) would reuse stale flags
+without warning. Key it on the forecasts' hash or the method's hyperparameters.
+
+### P2-L3. Robustness checks that came out fine (Low; for the record)
+
+- **Bootstrap stars and block length** (`out/pass2_bootstrap.txt`).
+  - My own circular block bootstrap reproduces the Table 2 intervals exactly at the table's blocks.
+  - With blocks of 2x, 3x and 750 days, every exclusion survives.
+  - Two become marginal at 1%: `qcnn` (lower bound 1.01-1.02%) and `hdi_empirical` (1.02%). The abstract's
+    "excludes the nominal level" is fair for both, but "only just" for these two.
+- **Holm.** It is applied separately to `dm_p` and `ewc_p`, each over the 84 pooled pinball tests (45 for
+  FZ0). The step-down and the monotonicity are implemented correctly (same counts as my own). Holm within
+  each alpha (28 tests) would give 8 / 8 / 10 NW survivors and still 0 EWC.
+- **Kupiec cross-implementations** in `facts.py` agree with mine.
+- **The Table 1 data** (scored days, dropped rows, first dates) match my loader.
+
+## The coordinator's points
+
+| point | status | where |
+|---|---|---|
+| Abstract and coverage section: point estimates against the bootstrap interval | **correct and clearly separated**: "the point estimate exceeds" for 23 of 24 cells, "the interval excludes" only for the 8 starred cells, "not shown to differ" and "does not mean correct conditional quantiles" for the rest. The stars survive longer blocks; two are marginal at 1% | P2-L3 |
+| Kupiec sentence ("passes at 1% in 53% of samples, 9,493 days") | **number correct** (0.528, own exact binomial and LR). It assumes independent days, "at 1%" is ambiguous, and the next sentence uses a different n | P2-L1.8 |
+| Newey-West against EWC; Holm | **pinball conclusions in the body rest on EWC** (Table 6, Table 7, control comparison, detached test, seeds). Holm is correct, separately for NW and EWC over 84 (and 45 for FZ0). Exceptions: "the only method that moves the loss" and "vanish" | P2-M5, P2-L3 |
+| The detached-lower-piece test (new) | **valid design, correct implementation, conclusion holds**. It lacks the flag's own null (which supports the conclusion), the per-symbol lead, the run structure, and a note on instability. The 2022 illustration is the wrong mechanism | P2-M3, P2-M4 |
+| IBM -29% on 2026-07-14, SAP.DE -26% on 2000-01-03 | **IBM is a documented, genuine event** (stated as unverified). SAP is unverified and suspicious over the whole first week of 2000, and stays in `qcnn`'s training set until 2009. Neither drives a headline | P2-M7 |
+| HDI rows: nominal alpha against implied level | **not confused anywhere** (Table 2, Figure 7, Table 10, text) | verdict |
+| `qcnn` presented with its history | **yes**, everywhere it is ranked; contradicted by two general sentences | P2-M2 |
+| Figures against captions | **all 16 checked**. The captions describe what is drawn. Figure 11's cell values use a different weighting from Table 5 | P2-L1.6 |
+
+## Pass 2 ranked findings (summary)
+
+1. **P2-M1 (Medium).** "Negative only in 2007 to 2012" (report and notebook) is false at 2.5% and 5%. Table 12
+   shows -1.0 and -0.1 at 5% right under the sentence. The conclusion (172% / 123% / 121% of the edge in 2007-12)
+   stands. Not covered by `facts.py`.
+2. **P2-M2 (Medium).** "Every method gets the last 1000 returns before t and nothing else" (report Notation and
+   Evaluation protocol, notebook sections 1 and 3) contradicts the `qcnn` decision (up to 2500 days) that the rest
+   of the report discloses.
+3. **P2-M3 (Medium).** The 2022 IBM HDI episode, offered as "the mechanism of the hypothesis" and as "a crash
+   staying in the window", is a near-zero-mass sliver (0.01-0.1 points wide). Unrelated returns switch it on and
+   off, and the VaR rises 2.5 points when a -4.2% return leaves the window. The 2020 crash is in the window
+   throughout.
+4. **P2-M4 (Medium-Low).** The new detached-piece test is valid and its conclusion holds. But it has no null for
+   its own flag: i.i.d. t4/t3 give 22-38% at 1%, against 24% in the data. It hides the IBM-5% and QQQ-2.5%
+   excess, treats 45,621 days that form 468 runs as if they were independent, and does not mention the 8.6%
+   median day-to-day VaR jump when the flag switches.
+5. **P2-M5 (Low-Medium).** "The quantile CNN is the only method that moves the loss" and differences that
+   "vanish" over-read point estimates. EWC confirms no CNN difference, and rejects 1 of 84 pooled tests (fewer
+   than chance), which is low power and not absence.
+6. **P2-M6 (Low-Medium).** For the empirical HDI, the built-in finite-sample bias is 40-70% of its excess over
+   its level, not a minor "second source" next to "mostly clustering". About 0.1 point of it is shared with
+   historical simulation.
+7. **P2-M7 (Low-Medium).** IBM's -29% (log) on 2026-07-14 is a documented event (preliminary Q2 results,
+   about -25% simple), not "unverified". SAP.DE's first week of 2000 stays suspect, and it stays in `qcnn`'s
+   training set until 2009. Neither drives a result.
+8. **P2-L1 (Low).** Fourteen wording and precision points. The main ones:
+   - crash onsets are not generally calm or middle;
+   - "mechanical" is wrong for `qcnn`'s low clustering;
+   - EWC size 6.5-7.5% for B = 16, not 6.5-8.5%;
+   - the seed-spread level is cherry-picked;
+   - Figure 11 weights days and Table 5 weights symbol-days;
+   - tiny per-symbol bootstrap blocks for `qcnn`;
+   - Kupiec wording;
+   - the "better calibration" on flagged days is mechanical;
+   - "48 days" is not a block;
+   - the CNN has no ES;
+   - the notebook's "about the band";
+   - skewness driven by single days;
+   - the abstract lacks the EWC qualifier.
+9. **P2-L2 (Low, process).** Seven text claims are untested or tested more weakly than stated in `facts.py`.
+   `quoted.py` checks evidence lines but not columns or ranges. The detached-flag cache is keyed only on data
+   size.
+10. **P2-L3 (Low, verified).** The bootstrap stars hold with blocks up to 3x and 750 days (marginal for `qcnn`
+    and `hdi_empirical` at 1%). Holm is correct. The Kupiec cross-checks and the Table 1 data match.
+
+## Limits of Pass 2
+
+- The flag's null uses 300 windows per law, so the Monte Carlo standard error is about 2.4 points at 1%, and
+  only Student-t and normal laws. A fitted-t or bootstrap null per symbol would be sharper.
+- I did not rebuild the report or the notebook. I checked the saved outputs, and their text against the CSVs,
+  forecasts and my own scripts.
+- The SAP.DE 2000-01-03 move remains unverified against a second price source.
+- The PDF was spot-checked (title, abstract, data, conclusions and references pages). The `.tex` carries the
+  same numbers as the `.md`: an automated comparison of all numerals found differences only in figure and
+  table numbering.

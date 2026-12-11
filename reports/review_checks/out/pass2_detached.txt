@@ -1,0 +1,22 @@
+== 1. cached flag vs own HDR on a random sample (stratified: 400 flagged at 1%, 400 not, 200 flagged at 2.5%)
+agreement with cache: {0.01: '1000/1000', 0.025: '997/1000', 0.05: '1000/1000'}
+
+== 2. the detached lowest piece on flagged days (own HDR)
+alpha 0.01: n=505; piece width in bandwidths: median 1.32, share < 0.25 h: 0.09; piece mass: median 0.00218, 90th pct 0.00644, share of 2*alpha below the piece+piece: n/a; returns within the piece +-h/2: median 5, share <= 2: 0.05
+alpha 0.025: n=252; piece width in bandwidths: median 1.29, share < 0.25 h: 0.09; piece mass: median 0.00545, 90th pct 0.01277, share of 2*alpha below the piece+piece: n/a; returns within the piece +-h/2: median 11, share <= 2: 0.00
+
+== 3. null: the same flag on i.i.d. unimodal windows (n = 1000), own HDR
+  t3: share flagged at 1/2.5/5%: 37.7% / 7.7% / 0.7%  (300 windows)
+  t4: share flagged at 1/2.5/5%: 22.0% / 2.0% / 0.3%  (300 windows)
+  t5: share flagged at 1/2.5/5%: 15.7% / 1.3% / 0.0%  (300 windows)
+  normal: share flagged at 1/2.5/5%: 0.3% / 0.0% / 0.0%  (300 windows)
+  real data (cache), all symbols: 24.0% / 5.0% / 0.8%
+  IBM: 41.7% / 4.2% / 6.7%
+  KO: 25.2% / 1.1% / 0.1%
+  QQQ: 37.9% / 11.4% / 1.0%
+  DBK.DE: 27.7% / 2.5% / 0.2%
+
+== 4. persistence: how often the 1% flag switches day to day, and the size of the VaR jumps on switches
+  switches: 928 over 189862 symbol-days; flagged runs: 468, median length 23 days, share of runs <= 5 days 0.27
+  |VaR_t / VaR_t-1 - 1| on switch days: median 8.6%, 90th pct 27.3%
+  for comparison, kde_quantile daily |change|: median 0.00%, 99th pct 2.8%
