@@ -4,10 +4,10 @@ In this repo, I compare one-day-ahead lower-tail risk forecasting methods on dai
 I include **classical statistical and machine-learning methods.**
 The repository has been built with Agentic AI coding (Claude Code) under my close supervision.
 
-**Status: work in progress.** The methods, the backtest and a performance pass are done, and an independent
-statistical review of the results is under way. The written report (`.md`, `.tex`, `.pdf`) and a dashboard
-notebook (`notebooks/overview.ipynb`) come next. Until then the numbers in `reports/backtest/` are
-preliminary.
+**Results:** the report ([Markdown](reports/report.md), [PDF](reports/report.pdf)) and the dashboard notebook
+([notebooks/overview.ipynb](notebooks/overview.ipynb)). An independent statistical review of the code and of
+the report's claims is in [reports/review.md](reports/review.md). The report is rebuilt from the saved
+outputs with `python -m tailrisk.report` (needs the `report` extra and the forecasts in `reports/forecasts/`).
 
 ## Data
 
@@ -104,7 +104,8 @@ Commands are for Windows; on Linux or macOS use `.venv/bin/python` instead of `.
 ## License and attribution
 The code is under the MIT License ([LICENSE](LICENSE)). The data comes from TroveLedger under
 CC BY-NC-SA 4.0, and the data-derived files in this repository (`tests/golden/`, `reports/backtest/`,
-`reports/review_checks/out/`, `reports/seeds/`) are distributed under the same license: non-commercial use
+`reports/review_checks/out/`, `reports/seeds/`, `reports/figures/`, `reports/report.*`,
+`notebooks/overview.ipynb`) are distributed under the same license: non-commercial use
 only, with attribution, and share-alike. Raw prices are not redistributed; download them with `tailrisk.data`.
 
 ## Authorship
