@@ -89,8 +89,9 @@ def stale_rows(df: pd.DataFrame) -> pd.Series:
     """Rows the source forward-filled: zero volume and a close equal to the previous row's close.
 
     The DAX names carry such rows on Frankfurt exchange holidays (Dec 24-26 and 31, Jan 1, May 1,
-    Oct 3, Easter); the US names have at most one. They are not trading days, and a return of
-    exactly 0 on them would count as a day without a violation.
+    Oct 3, Easter). The US names have a few in their pre-1980 history and at most one within the
+    study period (IBM, MO and AXP). They are not trading days, and a return of exactly 0 on them
+    would count as a day without a violation.
     """
     return (df["volume"] == 0) & (df["close"] == df["close"].shift(1))
 
