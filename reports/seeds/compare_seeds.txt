@@ -28,7 +28,7 @@ qcnn_s3          1.474  3.361  6.176        7.217  13.248  21.027
 qcnn_w1000       1.857  3.795  6.618        8.261  14.546  22.387
 student_t        1.272  2.826  5.276        7.553  13.879  21.712
 
-Pooled DM p-values, qcnn seed vs method (sign: + means qcnn better):
+Pooled DM p-values, Newey-West, qcnn seeds s0..s3 vs method (sign: + means qcnn better):
   a=0.01 vs historical     +0.328  +0.106  +0.401  +0.213
   a=0.01 vs gaussian       +0.078  +0.034  +0.096  +0.066
   a=0.01 vs student_t      +0.193  +0.071  +0.238  +0.140
@@ -50,6 +50,29 @@ Pooled DM p-values, qcnn seed vs method (sign: + means qcnn better):
   a=0.05 vs hdi_kde        +0.049  +0.022  +0.138  +0.019
   a=0.05 vs kde_quantile   +0.080  +0.036  +0.212  +0.031
   a=0.05 vs qcnn_w1000     +0.001  +0.000  +0.002  +0.000
+
+Pooled DM p-values, equal-weighted cosine (EWC, B = 16), qcnn seeds s0..s3 vs method (sign: + means qcnn better):
+  a=0.01 vs historical     +0.613  +0.424  +0.630  +0.482
+  a=0.01 vs gaussian       +0.387  +0.298  +0.373  +0.331
+  a=0.01 vs student_t      +0.509  +0.369  +0.509  +0.416
+  a=0.01 vs hdi_empirical  +0.442  +0.306  +0.432  +0.350
+  a=0.01 vs hdi_kde        +0.476  +0.323  +0.483  +0.369
+  a=0.01 vs kde_quantile   +0.676  +0.473  +0.707  +0.535
+  a=0.01 vs qcnn_w1000     +0.235  +0.198  +0.219  +0.209
+  a=0.025 vs historical     +0.406  +0.314  +0.486  +0.301
+  a=0.025 vs gaussian       +0.431  +0.336  +0.519  +0.326
+  a=0.025 vs student_t      +0.396  +0.316  +0.466  +0.309
+  a=0.025 vs hdi_empirical  +0.322  +0.253  +0.372  +0.247
+  a=0.025 vs hdi_kde        +0.368  +0.290  +0.437  +0.280
+  a=0.025 vs kde_quantile   +0.431  +0.336  +0.520  +0.321
+  a=0.025 vs qcnn_w1000     +0.200  +0.169  +0.206  +0.168
+  a=0.05 vs historical     +0.405  +0.341  +0.514  +0.313
+  a=0.05 vs gaussian       +0.320  +0.271  +0.427  +0.247
+  a=0.05 vs student_t      +0.448  +0.383  +0.561  +0.357
+  a=0.05 vs hdi_empirical  +0.319  +0.272  +0.400  +0.253
+  a=0.05 vs hdi_kde        +0.369  +0.317  +0.470  +0.294
+  a=0.05 vs kde_quantile   +0.424  +0.359  +0.541  +0.330
+  a=0.05 vs qcnn_w1000     +0.171  +0.148  +0.189  +0.139
 
 Per-symbol wins of qcnn on mean pinball (out of 60 symbol-alpha cells):
   vs historical     s0:43  s1:45  s2:43  s3:50
