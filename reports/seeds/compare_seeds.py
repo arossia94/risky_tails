@@ -49,16 +49,17 @@ print(g[["rate_pct", "pinball_x1e4"]].unstack("alpha").round(3).to_string())
 dm = backtest.dm_table(returns, fc)
 dm.to_csv(R / "seeds" / "dm_all_seeds.csv", index=False)
 p = dm[(dm.symbol == "POOLED")]
-print("\nPooled DM p-values, qcnn seed vs method (sign: + means qcnn better):")
-for a in config.ALPHAS:
-    for m in others:
-        cells = []
-        for k in range(4):
-            q = f"qcnn_s{k}"
-            r = p[(p.alpha == a) & (((p.method_a == q) & (p.method_b == m)) | ((p.method_a == m) & (p.method_b == q)))].iloc[0]
-            better = (r.method_b == q) == (r.dm_stat > 0)
-            cells.append(f"{'+' if better else '-'}{r.dm_p:.3f}")
-        print(f"  a={a} vs {m:14s} " + "  ".join(cells))
+for col, label in (("dm_p", "Newey-West"), ("ewc_p", "equal-weighted cosine (EWC, B = 16)")):
+    print(f"\nPooled DM p-values, {label}, qcnn seeds s0..s3 vs method (sign: + means qcnn better):")
+    for a in config.ALPHAS:
+        for m in others:
+            cells = []
+            for k in range(4):
+                q = f"qcnn_s{k}"
+                r = p[(p.alpha == a) & (((p.method_a == q) & (p.method_b == m)) | ((p.method_a == m) & (p.method_b == q)))].iloc[0]
+                better = (r.method_b == q) == (r.dm_stat > 0)
+                cells.append(f"{'+' if better else '-'}{r[col]:.3f}")
+            print(f"  a={a} vs {m:14s} " + "  ".join(cells))
 
 # 4. per symbol: in how many (symbol, alpha) does qcnn beat each method, per seed
 print("\nPer-symbol wins of qcnn on mean pinball (out of 60 symbol-alpha cells):")
