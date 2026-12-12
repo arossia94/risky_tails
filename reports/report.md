@@ -779,8 +779,8 @@ rerun with three more seeds on all 20 symbols. The pooled conclusions hold in al
 seeds by at most 0.08, 0.11 and
 0.07 points at 1%, 2.5% and 5%. The pooled pinball loss is below that of
 historical simulation, with ratios between 0.959 and
-0.981. `qcnn` beats `qcnn_w1000` with Newey-West $p \le$
-0.002. Two things depend on the seed (Table 14):
+0.981. `qcnn` has a lower loss than `qcnn_w1000`, with Newey-West $p \le$
+0.002, but EWC $p$ between 0.139 and 0.235, so not significant under EWC. Two things depend on the seed (Table 14):
 
 - **Newey-West significance against historical simulation.** Its $p$ ranges from
   0.028 to 0.401 across seeds and levels. Under EWC no seed is
@@ -795,7 +795,7 @@ simulation on this stock" does, in about half of the cases. The per-seed backtes
 `reports/seeds/`, and `reports/seeds/compare_seeds.txt` gives the details side by side:
 
 - pooled rates and pinball losses per seed;
-- pooled Newey-West $p$ against every method;
+- pooled Newey-West and EWC $p$ against every method;
 - per-symbol win counts against every method.
 
 ![Figure 16. The QCNN under four seeds (violet crosses), the circle marking the seed of the main tables, against the other methods](figures/seeds.png)

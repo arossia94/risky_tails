@@ -119,6 +119,7 @@ def compute_facts(D: Derived) -> SimpleNamespace:
     F.seed_nw_hist = (float(sd.query("ref == 'historical'")["dm_p"].min()), float(sd.query("ref == 'historical'")["dm_p"].max()))
     F.seed_ewc_min = float(sd.query("ref != 'qcnn_w1000'")["ewc_p"].min())
     F.seed_nw_w1000_max = float(sd.query("ref == 'qcnn_w1000'")["dm_p"].max())
+    F.seed_ewc_w1000 = (float(sd.query("ref == 'qcnn_w1000'")["ewc_p"].min()), float(sd.query("ref == 'qcnn_w1000'")["ewc_p"].max()))
 
     # HDI against its control
     F.hdi_gap = D.hdi_gap_summary
@@ -542,6 +543,7 @@ def check_claims(D: Derived, F: SimpleNamespace) -> list[str]:
     check(all(F.seed_rate_range[a_][0] > a_ for a_ in ALPHAS), "every QCNN seed has a pooled rate above nominal at every level")
     check(F.seed_nw_hist[0] < 0.05 < F.seed_nw_hist[1], "NW significance against historical depends on the seed")
     check(F.seed_nw_w1000_max < 0.01, "every seed beats qcnn_w1000 under NW at every level")
+    check(F.seed_ewc_w1000[0] > 0.05, "no seed beats qcnn_w1000 significantly under EWC")
     check(len(F.seed_cell_wins) == 4 and F.seed_all_better <= min(F.seed_cell_wins) and max(F.seed_cell_wins) <= F.seed_cells - F.seed_none_better,
           "per-seed cell wins consistent with the all/none counts")
     check(F.neg_var.loc["qcnn", "days"] > 0 and F.neg_var.drop(["qcnn", "qcnn_w1000"])["days"].sum() == 0, "only the CNNs forecast negative VaRs")

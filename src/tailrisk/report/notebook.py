@@ -622,8 +622,8 @@ plots.seed_spread(D.seed_pooled.reset_index())
 md(r"""
 **What it shows.** The pooled conclusions hold in all four seeds. The pooled rate is above nominal at every
 level, and the pooled pinball ratio to historical simulation lies between {{ F.seed_pool_ratio_min|num(3) }}
-and {{ F.seed_pool_ratio_max|num(3) }}. `qcnn` beats `qcnn_w1000` with Newey-West $p \le$
-{{ F.seed_nw_w1000_max|num(3) }}. What depends on the seed:
+and {{ F.seed_pool_ratio_max|num(3) }}. `qcnn` has a lower loss than `qcnn_w1000`, with Newey-West $p \le$
+{{ F.seed_nw_w1000_max|num(3) }}, but EWC $p$ between {{ F.seed_ewc_w1000[0]|pval }} and {{ F.seed_ewc_w1000[1]|pval }}, so not significant under EWC. What depends on the seed:
 
 - the Newey-West $p$ against historical simulation, from {{ F.seed_nw_hist[0]|pval }} to
   {{ F.seed_nw_hist[1]|pval }} across seeds and levels; no seed is significant under EWC
