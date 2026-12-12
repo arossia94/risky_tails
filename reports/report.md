@@ -1,6 +1,6 @@
 # Lower-tail risk forecasts for daily equity returns: VaR, expected shortfall, the HDI bound and a quantile CNN
 
-Alejo Nahuel Rossia, 2026-12-11
+Alejo Nahuel Rossia, 2026-12-12
 
 ## Abstract
 
@@ -773,15 +773,30 @@ means that outside 2007 to 2012 `qcnn` is on balance worse than historical simul
 | 5% | QCNN (1000 d) | +3.4 | +3.3 | +20.8 | +1.2 | +9.0 |
 | 5% | KDE quantile | +0.1 | +0.0 | -0.7 | +0.1 | -0.3 |
 
-**Seeds.** The main run uses one network seed. Three more seeds were run for `qcnn` on all 20 symbols
-(`reports/seeds/`). Pooled results are stable: the pooled pinball ratio to historical simulation is
-between 0.959 and 0.981 across seeds and levels, and
-the pooled rates differ by at most 0.08, 0.11 and
-0.07 points at 1%, 2.5% and 5% (Figure 16, Table 13). Single cells are not: of the 60
-(symbol, level) cells, `qcnn` beats historical simulation in all four seeds in 30, in none
-in 2, and in some seeds only in 28. A statement such as "the QCNN beats
-historical simulation on this stock" depends on the seed in about half of the cases. Against historical
-simulation and the KDE quantile, no seed is significant under EWC (Table 14).
+**Seeds.** The main tables use one network seed. To see how much the conclusions depend on it, `qcnn` was
+rerun with three more seeds on all 20 symbols. The pooled conclusions hold in all four seeds
+(Figure 16, Table 13). The pooled rate is above nominal at every level, and differs across
+seeds by at most 0.08, 0.11 and
+0.07 points at 1%, 2.5% and 5%. The pooled pinball loss is below that of
+historical simulation, with ratios between 0.959 and
+0.981. `qcnn` beats `qcnn_w1000` with Newey-West $p \le$
+0.002. Two things depend on the seed (Table 14):
+
+- **Newey-West significance against historical simulation.** Its $p$ ranges from
+  0.028 to 0.401 across seeds and levels. Under EWC no seed is
+  significant against historical simulation or the KDE quantile (smallest $p$ 0.301).
+- **Per-symbol rankings.** `qcnn` beats historical simulation in 43 to
+  50 of the 60 (symbol, level) cells, depending on the seed. It wins
+  in all four seeds in 30 cells, in none in 2, and in only some
+  in 28.
+
+So the pooled statements of this section do not hinge on the seed, but "the QCNN beats historical
+simulation on this stock" does, in about half of the cases. The per-seed backtest tables are in
+`reports/seeds/`, and `reports/seeds/compare_seeds.txt` gives the details side by side:
+
+- pooled rates and pinball losses per seed;
+- pooled Newey-West $p$ against every method;
+- per-symbol win counts against every method.
 
 ![Figure 16. The QCNN under four seeds (violet crosses), the circle marking the seed of the main tables, against the other methods](figures/seeds.png)
 
@@ -865,9 +880,10 @@ full backtest (20 symbols, 8 methods) ran in 88 minutes on 6 workers.
 - **Dependence.** The Kupiec and Christoffersen tests assume independent days, and the pooled versions also
   independence across symbols. The bootstrap intervals and the EWC variance allow for dependence, but the
   bootstrap is still somewhat narrow when dependence lasts more than a year, and EWC has low power.
-- **CNN: seeds.** The main tables use one seed. Three more seeds, run on all symbols, show that pooled
-  results are stable and that single-symbol statements are not. Four seeds give only a rough idea of the
-  spread. We did not tune the network or its seed.
+- **CNN: seeds.** The main tables use one seed. Three more seeds, run on all symbols, leave the pooled
+  conclusions unchanged. Newey-West significance against historical simulation and per-symbol rankings
+  depend on the seed (Section "The quantile CNN"; details in `reports/seeds/compare_seeds.txt`). Four seeds
+  give the rough size of the seed effect, not its distribution. We did not tune the network or its seed.
 - **CNN: not the paper's setting.** We train one network per stock, the single-stock variant, not the paper's
   network trained on 100 stocks at once. A cross-asset network might behave differently. The comparison with
   `qcnn` also carries the confound of history and training budget.

@@ -625,15 +625,30 @@ means that outside 2007 to 2012 `qcnn` is on balance worse than historical simul
 
 {{ table('periods', T.period_table(D), 'Mean pooled pinball loss minus that of historical simulation, by sub-period, in units of $10^{-5}$ (negative: better than historical simulation).') }}
 
-**Seeds.** The main run uses one network seed. Three more seeds were run for `qcnn` on all 20 symbols
-(`reports/seeds/`). Pooled results are stable: the pooled pinball ratio to historical simulation is
-between {{ F.seed_pool_ratio_min|num(3) }} and {{ F.seed_pool_ratio_max|num(3) }} across seeds and levels, and
-the pooled rates differ by at most {{ F.seed_rate_spread[a1]|num(2) }}, {{ F.seed_rate_spread[a2]|num(2) }} and
-{{ F.seed_rate_spread[a5]|num(2) }} points at 1%, 2.5% and 5% ({{ ref('seeds') }}, {{ tref('seedtable') }}). Single cells are not: of the {{ F.seed_cells }}
-(symbol, level) cells, `qcnn` beats historical simulation in all four seeds in {{ F.seed_all_better }}, in none
-in {{ F.seed_none_better }}, and in some seeds only in {{ F.seed_mixed }}. A statement such as "the QCNN beats
-historical simulation on this stock" depends on the seed in about half of the cases. Against historical
-simulation and the KDE quantile, no seed is significant under EWC ({{ tref('seeddm') }}).
+**Seeds.** The main tables use one network seed. To see how much the conclusions depend on it, `qcnn` was
+rerun with three more seeds on all 20 symbols. The pooled conclusions hold in all four seeds
+({{ ref('seeds') }}, {{ tref('seedtable') }}). The pooled rate is above nominal at every level, and differs across
+seeds by at most {{ F.seed_rate_spread[a1]|num(2) }}, {{ F.seed_rate_spread[a2]|num(2) }} and
+{{ F.seed_rate_spread[a5]|num(2) }} points at 1%, 2.5% and 5%. The pooled pinball loss is below that of
+historical simulation, with ratios between {{ F.seed_pool_ratio_min|num(3) }} and
+{{ F.seed_pool_ratio_max|num(3) }}. `qcnn` beats `qcnn_w1000` with Newey-West $p \le$
+{{ F.seed_nw_w1000_max|num(3) }}. Two things depend on the seed ({{ tref('seeddm') }}):
+
+- **Newey-West significance against historical simulation.** Its $p$ ranges from
+  {{ F.seed_nw_hist[0]|pval }} to {{ F.seed_nw_hist[1]|pval }} across seeds and levels. Under EWC no seed is
+  significant against historical simulation or the KDE quantile (smallest $p$ {{ F.seed_ewc_min|pval }}).
+- **Per-symbol rankings.** `qcnn` beats historical simulation in {{ F.seed_cell_wins|min }} to
+  {{ F.seed_cell_wins|max }} of the {{ F.seed_cells }} (symbol, level) cells, depending on the seed. It wins
+  in all four seeds in {{ F.seed_all_better }} cells, in none in {{ F.seed_none_better }}, and in only some
+  in {{ F.seed_mixed }}.
+
+So the pooled statements of this section do not hinge on the seed, but "the QCNN beats historical
+simulation on this stock" does, in about half of the cases. The per-seed backtest tables are in
+`reports/seeds/`, and `reports/seeds/compare_seeds.txt` gives the details side by side:
+
+- pooled rates and pinball losses per seed;
+- pooled Newey-West $p$ against every method;
+- per-symbol win counts against every method.
 
 {{ figure('seeds', 'The QCNN under four seeds (violet crosses), the circle marking the seed of the main tables, against the other methods. Top: pooled violation rate divided by alpha. Bottom: pooled pinball loss divided by that of historical simulation. Seeds move the pooled results little.') }}
 
@@ -682,9 +697,10 @@ full backtest (20 symbols, 8 methods) ran in {{ F.run_minutes|num(0) }} minutes 
 - **Dependence.** The Kupiec and Christoffersen tests assume independent days, and the pooled versions also
   independence across symbols. The bootstrap intervals and the EWC variance allow for dependence, but the
   bootstrap is still somewhat narrow when dependence lasts more than a year, and EWC has low power.
-- **CNN: seeds.** The main tables use one seed. Three more seeds, run on all symbols, show that pooled
-  results are stable and that single-symbol statements are not. Four seeds give only a rough idea of the
-  spread. We did not tune the network or its seed.
+- **CNN: seeds.** The main tables use one seed. Three more seeds, run on all symbols, leave the pooled
+  conclusions unchanged. Newey-West significance against historical simulation and per-symbol rankings
+  depend on the seed (Section "The quantile CNN"; details in `reports/seeds/compare_seeds.txt`). Four seeds
+  give the rough size of the seed effect, not its distribution. We did not tune the network or its seed.
 - **CNN: not the paper's setting.** We train one network per stock, the single-stock variant, not the paper's
   network trained on 100 stocks at once. A cross-asset network might behave differently. The comparison with
   `qcnn` also carries the confound of history and training budget.

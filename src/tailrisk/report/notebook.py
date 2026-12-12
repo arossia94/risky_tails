@@ -620,13 +620,23 @@ plots.seed_spread(D.seed_pooled.reset_index())
 """)
 
 md(r"""
-**What it shows.** Pooled results are stable across the four seeds: the pooled pinball ratio to historical
-simulation lies between {{ F.seed_pool_ratio_min|num(3) }} and {{ F.seed_pool_ratio_max|num(3) }}.
-Single cells are not: of {{ F.seed_cells }} (symbol, level) cells, `qcnn` beats historical simulation in all
-four seeds in {{ F.seed_all_better }}, in none in {{ F.seed_none_better }}, and in some seeds only in
-{{ F.seed_mixed }}. A statement such as "the QCNN beats historical simulation on this stock" depends on
-the seed in about half of the cases. **What it does not show.** A tuned network: we tuned neither the
-architecture nor the seed, and four seeds give only a rough idea of the spread.
+**What it shows.** The pooled conclusions hold in all four seeds. The pooled rate is above nominal at every
+level, and the pooled pinball ratio to historical simulation lies between {{ F.seed_pool_ratio_min|num(3) }}
+and {{ F.seed_pool_ratio_max|num(3) }}. `qcnn` beats `qcnn_w1000` with Newey-West $p \le$
+{{ F.seed_nw_w1000_max|num(3) }}. What depends on the seed:
+
+- the Newey-West $p$ against historical simulation, from {{ F.seed_nw_hist[0]|pval }} to
+  {{ F.seed_nw_hist[1]|pval }} across seeds and levels; no seed is significant under EWC
+  (smallest $p$ {{ F.seed_ewc_min|pval }});
+- how many of the {{ F.seed_cells }} (symbol, level) cells `qcnn` wins against historical simulation:
+  {{ F.seed_cell_wins|min }} to {{ F.seed_cell_wins|max }}, depending on the seed;
+- which cells it wins. It wins in all four seeds in {{ F.seed_all_better }} cells, in none in
+  {{ F.seed_none_better }}, and in only some in {{ F.seed_mixed }}.
+
+Details per seed are in `reports/seeds/compare_seeds.txt`.
+
+**What it does not show.** A tuned network: we tuned neither the architecture nor the seed. Four seeds give
+the rough size of the seed effect, not its distribution.
 """)
 
 # ---- 5. Conclusions --------------------------------------------------------------------------
@@ -665,8 +675,9 @@ theory as a model of the tail that can tell modes from noise.
   Diebold-Mariano family only.
 - **Dependence**: Kupiec and Christoffersen assume independent days. The bootstrap and the EWC variance allow
   for dependence, but the bootstrap is still somewhat narrow when dependence lasts more than a year.
-- **CNN seeds**: four seeds (the main run and three more), not a distribution; pooled rates differ by at most
-  {{ F.seed_rate_spread[0.01]|num(2) }}, {{ F.seed_rate_spread[0.025]|num(2) }} and {{ F.seed_rate_spread[0.05]|num(2) }} points at 1%, 2.5% and 5%.
+- **CNN seeds**: four seeds (the main run and three more), not a distribution. Pooled conclusions are
+  unchanged and pooled rates differ by at most {{ F.seed_rate_spread[0.01]|num(2) }}, {{ F.seed_rate_spread[0.025]|num(2) }} and {{ F.seed_rate_spread[0.05]|num(2) }} points at 1%, 2.5% and 5%. Newey-West significance and per-symbol rankings
+  depend on the seed (`reports/seeds/compare_seeds.txt`).
 - **CNN setting**: one network per stock, not the paper's cross-asset network; the `qcnn` comparison
   carries the confound of history and training budget.
 - **HDI**: one flag and one control for the conditional test; a genuine mode may exist on days the flag
