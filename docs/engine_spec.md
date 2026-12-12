@@ -19,7 +19,7 @@ tailrisk/
 notebooks/overview.ipynb   the self-explanatory dashboard
 ```
 **Modularity rules**
-- A method module imports only `tailrisk.engine.base`, numpy, scipy and pandas (plus torch for `qcnn`).
+- A method module imports only `tailrisk.engine.base`, `numpy`, `scipy` and `pandas` (plus `torch` for `qcnn`).
   It never imports another method, `data`, `config`, or the backtest. `tests/test_independence.py`
   enforces this.
 - A method never sees a full return series. It sees only the arrays the engine passes to `fit` and
@@ -31,11 +31,9 @@ notebooks/overview.ipynb   the self-explanatory dashboard
 ## Data
 - Daily **log returns** of TroveLedger adjusted closes (split- and dividend-adjusted), one symbol at a time:
   `data.log_returns(data.load_prices([sym])[sym]).loc[config.START:config.END]`. Never forward-fill.
-- Rows the source forward-filled are dropped (`data.stale_rows`: zero volume and a close equal to the previous
-  close). They are exchange holidays: 80-113 per DAX name, mostly Frankfurt holidays, and one each for IBM,
-  MO and AXP since 1980. A return of 0 on them is not a trading day and would count as a day without a
-  violation. The return across a dropped day is the move from the last real close. (Author's decision,
-  2026-12-08, after review finding M6.)
+- Rows the source forward-filled are dropped (`data.stale_rows`: zero volume and a close price equal to the previous
+  one). They are due to exchange holidays: 80-113 per DAX name, mostly Frankfurt holidays, and one each for IBM,
+  MO and AXP since 1980. Including them would artificially reduce the volatility and the violation rates.
 - The dataset is pinned to one commit (`data.REVISION`).
 
 ## Sign convention
@@ -58,19 +56,34 @@ class RiskModel(ABC):
         return None
 ```
 - **Hyperparameters** go in `__init__` (e.g. bandwidth rule, grid size, network size) with documented
-  defaults. Instances must be stateless across `forecast` calls: everything learned lives in `params`.
-- **fit** receives the last `train_window` returns before the refit date (oldest first). `train_window` is a
-  maximum (author's decision, 2026-12-03). If it exceeds the engine window, early fits get all the history
-  there is, from `window` returns growing to `train_window`, and then it rolls. Forecasts still start at
-  `returns.index[window]`, so all methods cover the same dates. `lookback` may not exceed the window. All randomness
-  comes from `rng`, which the engine derives from `(config.SEED, symbol, refit index)`. Torch code seeds a
-  `torch.Generator` from `rng.integers(2**63)`.
-- **predict** receives the last `lookback` returns before the forecast date and returns one float per
-  `(measure, alpha)`.
+  defaults. Instances of the model must be stateless across `forecast` calls. What is learned through
+  `model.fit(...)` is passed to `model.predict(...,params=...,...)` via the option `params`. This avoids
+  possible leakages and overwrites between symbols and windows. It also makes it more parallel-friendly.
+- **No lookahead.** The forecast for day `t` is built only from returns that end on day `t - 1`: every 
+  slice the engine passes ends at `t`, exclusive, so the real return at `t`, `r[t]`, itself is never seen. 
+  This holds for `fit`, `predict` and `forecast_windows`. `tests/test_engine.py` checks it: it changes 
+  the returns from day `t` on and asserts that all forecasts up to day `t` stay identical 
+  (`test_no_lookahead`, `test_no_lookahead_with_long_train_window`).
+- **fit** is called on refit days and receives `r[max(0, t - train_window) : t]`, oldest first: at most
+  `train_window` returns, all before day `t`.
+  - Forecasts start at `t = window`, so the first `window` returns are history only, and the first fit gets
+    exactly `window` returns.
+  - `train_window` is a maximum. If it exceeds `window` (the CNN: 2500 against 1000), the training set grows
+    by one return per day, from `window` to `train_window`, and then rolls at that length. Its last element 
+    is always `r[t - 1]`.
+  - With `refit_every > 1`, the parameters fitted at day `t0` serve days `t0` to `t0 + refit_every - 1`. They
+    become older, never newer, than the forecast date.
+  - Forecasts start at `returns.index[window]` for all methods.
+- **predict** receives the last `lookback` returns before the forecast date, `r[t - lookback : t]`, and returns
+  one float per `(measure, alpha)`. `lookback` may not exceed `window`, so the first forecast already has its
+  full lookback.
+- **Randomness** comes only from `rng`, which the engine derives from `(config.SEED, symbol, refit index)`.
+  Torch code seeds a `torch.Generator` from `rng.integers(2**63)`.
 - **forecast_windows** is an optional vectorized path, used by the engine when the model refits daily
   and uses the full window. It receives all daily windows at once, shape `(n_days, window)`, and must
-  return results identical to the loop (`engine.check_fast_path` asserts this). Phase 1 agents may add it
-  when it is the natural implementation. Otherwise it is the performance engineer's job.
+  return results identical to the loop (`engine.check_fast_path` asserts this). 
+
+**ANR (12-12-26, 10:40)**: Reviewed up to here.
 
 ## Engine (`engine/core.py`)
 - `EngineConfig(window, alphas, seed, refit_every=None, use_fast_path=True)`. `refit_every=None` uses the

@@ -67,7 +67,7 @@ Commands are for Windows; on Linux or macOS use `.venv/bin/python` instead of `.
    uv pip install --python .venv -e ".[dev,dl]"
    ```
 
-2. **Download the data** for the project's 20 symbols (`config.UNIVERSE`), a few MB from Hugging Face, no
+2. **Download the data** for the project's 20 symbols, defined in `config.UNIVERSE`, a few MB from Hugging Face, no
    account needed. The files go to `data/raw/`, together with the dataset's license:
 
    ```

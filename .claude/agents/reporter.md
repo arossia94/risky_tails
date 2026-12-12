@@ -66,7 +66,7 @@ notebook must read well with all outputs saved, on GitHub, without a kernel. Exe
   compiles `reports/report.pdf` with `latexmk -pdf` (MiKTeX is installed). The .tex must compile on its own.
 - Content: abstract, data, methods (with formulas), evaluation protocol, results, the HDI finding,
   performance (from `docs/performance.md`), limitations (survivorship of current constituents, Yahoo data
-  quality, low power at 1%, multiple testing, CNN results from a single seed, the single-stock CNN
+  quality, low power at 1%, multiple testing, the single-stock CNN
   rather than the paper's cross-asset one, and coverage tests that assume independent days), and
   references. Whenever `qcnn` is compared with another method, say that it sees more history, and that
   its difference from `qcnn_w1000` mixes more data with more training steps. 
