@@ -275,9 +275,9 @@ import and the first-fit warm-up in every worker: 3 one-fit CNN tasks took 13.3 
 longest task, slowed by the shared load: that is why the deterministic group, dominated by three
 `student_t` tasks, gains almost nothing.
 
-**Not yet used by `tailrisk.run`.** `run.run` calls `run_many` once per (symbol, method) to time
-each, so it always runs serially. Using `n_jobs` there is a change to `run.py`, listed under
-*Proposals*.
+**Use in `tailrisk.run`.** At the time of this entry `run.run` called `run_many` once per (symbol, method)
+to time each, so it always ran serially. Proposal 1 below changed that: since commit `d7cc63d`,
+`python -m tailrisk.run --n-jobs N` computes the forecasts in worker processes.
 
 **Machine-state caveat.** During these runs the machine was slower than an hour earlier (other
 programs were using 18-24% of the CPU, and a single `qcnn_w1000` benchmark run took 41% longer than
@@ -320,7 +320,7 @@ cross-checks entries 1-6 with an interleaved A/B measurement.
 
 **Interface or shared files (coordinator):**
 
-1. **`run.py`: one `run_many` call with `n_jobs`.** Call
+1. **`run.py`: one `run_many` call with `n_jobs`.** *Applied in `d7cc63d` (`--n-jobs` flag).* Call
    `run_many(models, returns, cfg, out_dir, n_jobs=args.n_jobs)` once with all symbols and methods
    (plus a `--n-jobs` flag), and take per-task timings from the workers, for example by timing
    inside a small wrapper around `forecast`. Estimated full-universe `qcnn` run on this laptop:
@@ -395,8 +395,8 @@ laptop, about 2x is the ceiling for 6 processes because of the clock drop under 
 
 **Full-period estimates** (not measured): the deterministic rows above are already full-period.
 For the CNNs, a 4-5% gain on the reduced configuration means `qcnn` on KO goes from about 7.6 to
-7.3 minutes. A full-universe CNN run would take roughly half the time with `n_jobs=6`, once
-`run.py` passes it through (proposal 1).
+7.3 minutes. A full-universe CNN run would take roughly half the time with `n_jobs=6`, which `run.py`
+passes through since proposal 1 was applied.
 
 **Golden status.** After every entry: `tests/test_golden.py` bit-identical (deterministic methods on
 the full golden configuration; after entry 6 also `TAILRISK_GOLDEN_FULL=1`, all 48 CNN fits) and the

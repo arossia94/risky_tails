@@ -241,7 +241,9 @@ ES only through extra machinery, such as averaging many quantile levels or a joi
   the realized rate. Nothing is assumed.
 - **Seed sensitivity.** Different seeds give different networks. Results are reproducible for the
   project seed, but the seed-to-seed spread is part of the method's real uncertainty and is not shown
-  by a single run.
+  by a single run. Three more seeds were therefore run for `qcnn` on all symbols (`reports/seeds/`,
+  summary in `reports/seeds/compare_seeds.txt`). The pooled results barely move. Per-symbol rankings and
+  Newey-West significance do depend on the seed (report, section "The quantile CNN").
 
 ## 7. Runtime and a first look
 
