@@ -83,18 +83,36 @@ class RiskModel(ABC):
   and uses the full window. It receives all daily windows at once, shape `(n_days, window)`, and must
   return results identical to the loop (`engine.check_fast_path` asserts this). 
 
-**ANR (12-12-26, 10:40)**: Reviewed up to here.
-
 ## Engine (`engine/core.py`)
-- `EngineConfig(window, alphas, seed, refit_every=None, use_fast_path=True)`. `refit_every=None` uses the
-  model's default.
-- `forecast(model, returns, cfg, symbol)` gives a frame with index `returns.index[window:]` and columns
-  `MultiIndex[(measure, alpha)]`. The row for date t uses `returns[:t]` only.
-- `run_many(models, returns_by_symbol, cfg, out_dir)` writes `out_dir/<symbol>/<model>.parquet` with
-  flattened columns (`var_0.01`); `unflatten` restores them.
+The engine takes a `RiskModel` and a return series to output daily out-of-sample forecasts. The call chain is
+`run.py` -> `run_many` -> `forecast` -> `model.fit` / `model.predict`. The saved forecasts then feed
+`backtest.py`, the report and the notebook.
+- **`EngineConfig(window, alphas, seed, refit_every=None, use_fast_path=True)`**: holds the settings for
+  one run that are the same for every method and symbol. `run.py` builds it once from `config.py` and passes
+  it to every engine call. Settings specific to one method (hyperparameters, `train_window`, `lookback`)
+  live on the model instead. `refit_every=None` uses the model's default.
+- **`forecast(model, returns, cfg, symbol="")`**: the rolling loop for one model on one symbol, and the
+  only place where a method meets data. It calls `fit` on refit days and `predict` every day, or
+  `forecast_windows` when the fast path applies. Returns a frame with index `returns.index[window:]` and
+  columns `MultiIndex[(measure, alpha)]`. The row for date t uses `returns[:t]` only. `symbol` is used
+  only to derive the random streams.
+- **`run_many(models, returns, cfg, out_dir=None, n_jobs=1)`**: the batch driver. It calls `forecast` for
+  every (symbol, model) pair and saves each result; `run.py` uses it to fill `reports/forecasts/`.
+  Returns `{(symbol, model): frame}`. If `out_dir` is given, it also writes
+  `out_dir/<symbol>/<model>.parquet` with flattened columns. With `n_jobs > 1` the pairs run in worker
+  processes, with identical results.
+- **`flatten` / `unflatten`**: convert column names between the `(measure, alpha)` layout used in memory
+  and the flat `var_0.01` names used for parquet and CSV files. `run_many` flattens before writing.
+  Every reader of saved forecasts (`run.rebuild_tables`, `report/loaders.py`) unflattens after reading.
+- **`check_fast_path(model, returns, cfg, rtol=0.0)`**: a test helper. It runs `forecast` once with
+  `forecast_windows` and once with the plain `fit`/`predict` loop, and asserts that the two outputs agree
+  (bit for bit by default). A method's tests call it to prove that its vectorized shortcut changes
+  nothing (contract check 3 below).
 - Defaults: `config.WINDOW = 1000`, `config.ALPHAS = (0.01, 0.025, 0.05)`, `config.SEED`.
 - Shared files (`engine/*`, `config.py`, `data.py`, `methods/__init__.py`, this spec) are owned by the
   coordinator. If one blocks you or looks wrong, stop and report instead of editing it.
+
+**ANR (16-12-26, 09:10)**: Reviewed up to here.
 
 ## Contract checks every method's tests must include
 1. `validate_output(forecast(...), returns, window, model.measures, alphas)` on synthetic data and on one
@@ -104,10 +122,9 @@ class RiskModel(ABC):
 3. If `forecast_windows` is defined: `check_fast_path`.
 4. Known-answer tests specific to the method.
 
-## HDI bound (decided by the author)
+## HDI bound
 - The **HDI-VaR** at level `alpha` is the **lower end of the highest-density region with mass
-  `m = 1 - 2 alpha`** of the predictive return distribution. A 5% VaR is compared with the 90% HDI.
-  (Revised by the author on 2026-11-22; it was `m = 1 - alpha`.) Requires `alpha < 0.5`.
+  `m = 1 - 2 alpha`** of the predictive return distribution. A 5% VaR is compared with the 90% HDI. Requires `alpha < 0.5`.
 - It is reported in the `"var"` column as `-lower_bound`. For a symmetric unimodal density it equals the
   alpha-quantile exactly; for a skewed or multimodal one it does not. The predictive mass below the bound
   always lies in `[0, 2 alpha]` (the region excludes mass `2 alpha` in total).
