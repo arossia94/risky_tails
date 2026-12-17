@@ -1,7 +1,7 @@
 # Performance log
 
-Every change here makes a method or the engine faster without changing its output. The proof is
-`tests/test_golden.py`, which recomputes the golden forecasts in `tests/golden/` and requires them
+This documents every change made to the code to improve its speed. It measures and records the improvement, as well as shows the tests performed to check that the behavior did not change.
+ The proof is `tests/test_golden.py`, which recomputes the golden forecasts in `tests/golden/` and requires them to match
 bit for bit. Each entry says what changed, the timing before and after, and the mechanism that makes
 it faster. Anything that would change the numbers is listed under *Proposals* instead.
 
@@ -52,10 +52,9 @@ open). The machine got busier later in the session; entry 7 and the summary say 
 
 ## Baseline (commit `ae9bfdf`)
 
-Median of 5 runs (CNNs: 3), seconds per symbol, golden configuration. "fwin" is `forecast_windows`
-(the vectorized path); "engine" is everything outside the model's methods.
+Median of 5 runs (CNNs: 3), seconds per symbol, golden configuration. "fwin" is the time used by the method `forecast_windows`; "engine" is everything outside the model's methods.
 
-| method | symbol | forecasts | total | fit | predict | fwin | engine |
+| Method | Symbol | Number of forecasts | Total time [s] | fit [s] | predict [s] | fwin [s] | engine [s] |
 |---|---|---:|---:|---:|---:|---:|---:|
 | historical | QQQ / KO / PG | 5964 / 10814 / 10814 | 0.222 / 0.413 / 0.410 | | | 0.220 / 0.410 / 0.407 | 0.002 |
 | gaussian | QQQ / KO / PG | 5964 / 10814 / 10814 | 0.025 / 0.046 / 0.044 | | | 0.023 / 0.044 / 0.042 | 0.002 |
@@ -129,6 +128,8 @@ before (checked on 20,000 random parameter sets: all equal). The formulas are ke
 purpose: computing them on arrays gave 1-ulp differences in ES in 4 of 60,000 values, because
 `np.float64 ** 2` goes through the C `pow` while an array `** 2` is a multiplication, and MSVC's
 `pow(x, 2)` is not always correctly rounded. Golden: passed.
+
+**ANR: checked up to here, 17-12-26, 9:37
 
 ### 2. `hdi_kde`: blocks of 16 windows instead of 256 (`methods/hdi.py`)
 
