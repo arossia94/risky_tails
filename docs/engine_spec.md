@@ -112,51 +112,34 @@ The engine takes a `RiskModel` and a return series to output daily out-of-sample
 - Shared files (`engine/*`, `config.py`, `data.py`, `methods/__init__.py`, this spec) are owned by the
   coordinator. If one blocks you or looks wrong, stop and report instead of editing it.
 
-**ANR (16-12-26, 09:10)**: Reviewed up to here.
 
 ## Contract checks every method's tests must include
-1. `validate_output(forecast(...), returns, window, model.measures, alphas)` on synthetic data and on one
-   real symbol (skip if the data is not downloaded). It checks index, columns, finiteness, VaR
-   non-increasing in alpha, and ES >= VaR.
+1. `validate_output(forecast(...), returns, window, model.measures, alphas)` on synthetic data and on one real symbol. It checks index, columns, finiteness, VaR non-increasing in alpha, and ES >= VaR.
 2. Determinism: two runs give identical output.
 3. If `forecast_windows` is defined: `check_fast_path`.
 4. Known-answer tests specific to the method.
 
 ## HDI bound
 - The **HDI-VaR** at level `alpha` is the **lower end of the highest-density region with mass
-  `m = 1 - 2 alpha`** of the predictive return distribution. A 5% VaR is compared with the 90% HDI. Requires `alpha < 0.5`.
+  `m = 1 - 2 alpha`** of the predictive return distribution. A 5% VaR is compared with the 90% HDI. Requires `alpha < 0.5`. We use this definition since we adopt the standard HDI definition of  a closed interval, instead of modifying it to be one-sided and open on $+\infty$.
 - It is reported in the `"var"` column as `-lower_bound`. For a symmetric unimodal density it equals the
   alpha-quantile exactly; for a skewed or multimodal one it does not. The predictive mass below the bound
   always lies in `[0, 2 alpha]` (the region excludes mass `2 alpha` in total).
 - It is scored at the nominal `alpha` with the same tests and losses as every other VaR. The backtest also
   reports its empirical violation rate and does not assume it equals `alpha`.
-- **Implied level** (author's decision, 2026-11-22): HDI methods also report the measure `"level"`, the
-  model's own predictive mass below the bound, `P(r < lower_bound)`, per day and per alpha (for EmpiricalHDI
-  the share of window points below the bound; for KDEHDI the KDE CDF at the bound). It lies in `[0, 2 alpha]`.
-  The backtest uses it as a diagnostic: the mean implied level, the expected violation count
-  `sum_t level_t`, and a coverage test of the realized violations against these time-varying levels.
-- If the region is a union of disjoint intervals (multimodal density), the bound is the lowest endpoint.
-- **Ordering of the empirical HDI** (author's decision, 2026-11-22). The plain sample shortest interval
-  is not nested across masses for finite n, so its VaR can reverse in alpha (about 0.1% of t3 windows with
-  n = 1000, by up to ~2e-3). This is a finite-sample effect: the sample HDI converges to the population
-  HDR, which is nested, so a larger window makes it rarer and smaller. A larger window is not used as the
-  fix, because the window is fixed at `config.WINDOW` for all methods and a longer one trades this for
-  non-stationarity. Instead, EmpiricalHDI uses nested intervals (each searched inside the previous, larger
-  one), which are monotone at any n. KDEHDI is nested by construction.
-- **Point count of the empirical HDI** (author's decision, 2026-11-22): `k = ceil(m n)`, not arviz's
-  `floor(m n) + 1`. It excludes exactly `2 alpha n` points, so the implied level is centred on alpha in the
-  symmetric case; arviz's count would bias it down by `1 / (2n)`.
-- **Control: `kde_quantile`** (author's decision, 2026-12-08, after review finding H1). The plain
-  alpha-quantile of the same Gaussian KDE as `hdi_kde` (same bandwidth rule, same window), with its KDE ES and
-  no `level`. It differs from `hdi_kde` only in the last step, so comparing the two isolates what the
-  highest-density construction adds beyond the smoothing. It is not an HDI method (`is_hdi` is false).
+- **Implied level**: HDI methods also report the measure `"level"`, the
+  model's own predicted probability mass contained by returns below the bound, `P(r < lower_bound)`, per day and per `alpha`. For EmpiricalHDI, this is the share of window points below the bound. For KDE-HDI, it is the KDE CDF at the bound. It lies in `[0, 2 alpha]`. The backtest uses it as a diagnostic: the mean implied level, the expected violation count `sum_t level_t`, and a coverage test of the realized violations against these time-varying levels.
+- If the HDI is a union of disjoint intervals (multimodal density), the VaR is defined from the lowest endpoint.
+- **Ordering of the empirical HDI**. In a finite sample with `n` points, computing the HDI from the plain shortest interval that holds the required mass leads to an HDI that is not nested across masses for finite n, i.e. a lower credibility level (probability mass held) HDI might not be contained within an HDI with higher credibility level. In terms of VaR, this would give a VaR that is not monotonous with the probability, i.e. it can regress as the probability level increases. This is a finite sample  effect that occurs in $\sim 0.1\%$ of cases with 1000 samples from a `t3` (3-degrees-of-freedom Student-t distribution) synthetic data window. Instead of using a larger window as the fix, since it is fixed for all methods, we enforce nested intervals for the EmpiricalHDI method: each searched inside a previous, larger one. This yields a monotone behavior at any n as long as several levels of VaR are requested in simultaneous. KDEHDI is nested by construction.
+- **Point count of the Empirical HDI**: the number of sample points $k$ to be held inside the HDI is chosen as $k = \text{ceil}(m\, n)$, where $m=1-2\alpha$ is the probability mass of the HDI and $n$ is the total number of returns in the window. This differs from `arviz`'s choice, `floor(m n) + 1`. Our choice excludes exactly $2 \alpha\, n$ points, so the implied level is centred on $\alpha$ in the symmetric case; `arviz`'s count would bias it down by $1 / (2n)$ .
+- **Control: `kde_quantile`**. The plain alpha-quantile of the same Gaussian KDE as `hdi_kde` (same bandwidth rule, same window), with its KDE ES and no `level`. It differs from `hdi_kde` only in the last step, so comparing the two isolates what the highest-density construction adds beyond the smoothing. Not an HDI method (`is_hdi` is false).
 
 ## Outputs
 - Forecasts: `reports/forecasts/<symbol>/<method>.parquet`
 - Backtest tables: `reports/backtest/*.csv`
 - Figures: `reports/figures/` (generated by `tailrisk.plots`; never hand-made)
 - Report: `reports/report.md`, `reports/report.tex`, `reports/report.pdf` (built by `python -m tailrisk.report`)
-- Method explainers for the author: `docs/methods/<topic>.md`
+- Method explainers: `docs/methods/<topic>.md`
 
 ## Working rules
 - Run tests with `.venv\Scripts\python -m pytest`. Each agent edits only the files it owns. Do not commit;
