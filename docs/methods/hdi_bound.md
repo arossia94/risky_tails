@@ -88,7 +88,7 @@ ignores the mode, while the KDE region is $[-5.26, -4.72] \cup [-2.16, 2.11]$.
 
 ## 4. What violation rate to expect
 
-If the predictive density on day $t$ were correct, the day-$t$ violation would be $\text{Bernoulli}(p_t)$, and
+If the predictive density on day $t$ were correct, the violation on day $t$ would be $\text{Bernoulli}(p_t)$, and
 the expected rate would be $\text{mean}(p_t)$, the mean of the `level` column:
 
 | shape | implied level $p$ | HDI-VaR vs VaR |
@@ -160,7 +160,7 @@ $2 \alpha n - 1$, which biases the level down by half a point (0.95% instead of 
 shortest intervals need not be. Example with five points $0, 1/16 \mid 1, 9/8, 5/4$: the shortest
 2-point interval is $[0, 1/16]$ and the shortest 3-point interval is $[1, 5/4]$. The bound for the
 smaller mass (larger $\alpha$) is 0, *below* the bound for the larger mass, which is 1. So
-$\text{VaR}_{0.2} = -1 < \text{VaR}_{0.3} = 0$: the VaR rises with $\alpha$. This happens when two candidate
+$\text{VaR}_ {0.2} = -1 < \text{VaR}_ {0.3} = 0$: the VaR rises with $\alpha$. This happens when two candidate
 intervals have nearly the same width, so a few points decide which side the excluded points come
 from.
 
@@ -348,7 +348,7 @@ IBM's. A detached lower piece is not, by itself, evidence of a lower-tail mode: 
 resolving the random clustering of the few tail points. To support the hypothesis, the real-data
 statistic has to beat a null like this one (for example a bootstrap of the window, or a fitted
 Student-t). One cell does exceed the null: at $\alpha$ 5%, IBM has detached lower pieces in 7% of the
-sampled windows, against 1-2% for $t_3$/$t_4$. All of them are a cluster of returns near -3% just below the
+sampled windows, against 1-2% for $t_3$ and $t_4$. All of them are a cluster of returns near -3% just below the
 main body. They come from one stretch of consecutive windows, so this is one or two episodes rather
 than 15 independent cases. It is the kind of signal the hypothesis needs, but it is weak evidence
 until compared with a null fitted to IBM itself. These pieces make the 1% bound jumpy. The 99.9th percentile of

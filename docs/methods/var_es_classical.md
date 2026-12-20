@@ -7,12 +7,12 @@ Written for a reader who knows probability but is new to risk management.
 Let $r_t$ be the daily log return and $F_{t-1}$ the information before day $t$. Risk is a statement about the
 **lower tail** of the conditional law of $r_t$. With a tail level $\alpha$ (here 1%, 2.5%, 5%):
 
-- **Value at Risk**: $\text{VaR}_\alpha = -q_\alpha$, where $q_\alpha$ is the $\alpha$-quantile of $r_t | F_{t-1}$.
+- **Value at Risk**: $\text{VaR}_ \alpha = -q_\alpha$, where $q_\alpha$ is the $\alpha$-quantile of $r_t | F_{t-1}$.
   "With probability $1 - \alpha$, tomorrow's loss will not exceed VaR." It is a quantile, reported as a
-  positive loss. A **violation** is $r_t < -\text{VaR}_\alpha$; for a correct model it happens with frequency $\alpha$.
-- **Expected Shortfall** (ES, CVaR): $\text{ES}_\alpha = -E[r_t | r_t \le q_\alpha]$. "How bad is it on average
-  *when* the VaR is breached." Equivalently $\text{ES}_\alpha = -\frac{1}{\alpha} \int_0^\alpha q_u du$, an average of
-  VaRs over all deeper levels. So $\text{ES}_\alpha \ge \text{VaR}_\alpha$ always.
+  positive loss. A **violation** is $r_t < -\text{VaR}_ \alpha$; for a correct model it happens with frequency $\alpha$.
+- **Expected Shortfall** (ES, CVaR): $\text{ES}_ \alpha = -E[r_t | r_t \le q_\alpha]$. "How bad is it on average
+  *when* the VaR is breached." Equivalently $\text{ES}_ \alpha = -\frac{1}{\alpha} \int_0^\alpha q_u du$, an average of
+  VaRs over all deeper levels. So $\text{ES}_ \alpha \ge \text{VaR}_ \alpha$ always.
 
 VaR says where the tail starts; it says nothing about how heavy it is beyond that point. ES does.
 
@@ -23,8 +23,8 @@ homogeneous and **subadditive**: $\rho(X + Y) \le \rho(X) + \rho(Y)$ (diversific
 satisfies all four. VaR satisfies the first three but not subadditivity in general.
 
 Counterexample. Two independent bonds, each loses 100 with probability 4% and 0 otherwise. At $\alpha$ = 5%:
-each alone has $\text{VaR}_{0.05} = 0$ (the 4% event is beyond the 5% quantile). The portfolio $X + Y$ loses at least
-100 with probability $1 - 0.96^2$ = 7.84% > 5%, so $\text{VaR}_{0.05}(X + Y) = 100 > 0 + 0$. VaR penalizes diversification
+each alone has $\text{VaR}_ {0.05} = 0$ (the 4% event is beyond the 5% quantile). The portfolio $X + Y$ loses at least
+100 with probability $1 - 0.96^2$ = 7.84% > 5%, so $\text{VaR}_ {0.05}(X + Y) = 100 > 0 + 0$. VaR penalizes diversification
 here. For elliptical laws (Gaussian, $t$ with common shape) VaR is subadditive; the failure shows up with
 skewed or discrete, heavy-tailed risks. ES averages the whole tail and cannot do this.
 (Practical caveat: ES is not *elicitable* alone, but the pair (VaR, ES) is jointly elicitable, which is

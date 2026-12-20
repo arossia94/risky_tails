@@ -47,7 +47,7 @@ Two practical remarks:
 - At $\tau = 0.01$ only 1% of the observations sit below the target quantile, so the gradient signal
   that pins down the tail comes from about 10 observations per 1000 days. See section 6.
 
-$\text{VaR}_\alpha = -q_\alpha$ (the project sign convention), so a network trained at $\tau = \alpha$ produces VaR
+$\text{VaR}_ \alpha = -q_\alpha$ (the project sign convention), so a network trained at $\tau = \alpha$ produces VaR
 directly.
 
 ## 3. Architecture
@@ -224,7 +224,7 @@ ES only through extra machinery, such as averaging many quantile levels or a joi
   late forecasts do not come from equal amounts of data.
 - **Implausible signs.** Nothing forces the 5% quantile to be below zero. An overfitted network can
   forecast a positive quantile, which gives a negative VaR (seen on KO in both variants, section 7).
-- **Quantile crossing.** Separately trained quantile networks can produce $\text{VaR}_{0.01} < \text{VaR}_{0.05}$. The monotone
+- **Quantile crossing.** Separately trained quantile networks can produce $\text{VaR}_ {0.01} < \text{VaR}_ {0.05}$. The monotone
   head rules this out by construction. The cost is that the 2.5% and 5% levels are tied to the 1% base
   output. Where the base is badly estimated, the others shift with it.
 - **Coverage is not guaranteed.** Minimizing pinball loss on finite, overlapping, non-i.i.d. data does

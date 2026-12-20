@@ -97,13 +97,13 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
 - Model the violation sequence as a first-order Markov chain with transition probabilities
   $\pi_{01} = P(I_t = 1 | I_{t-1} = 0)$ and $\pi_{11} = P(I_t = 1 | I_{t-1} = 1)$. Null: $\pi_{01} = \pi_{11}$
   (yesterday's violation tells nothing about today's).
-- $\text{LR}_{\text{ind}}$ compares the likelihood under one common $\pi$ to the one with separate $\pi_{01}$, $\pi_{11}$;
+- $\text{LR}_ {\text{ind}}$ compares the likelihood under one common $\pi$ to the one with separate $\pi_{01}$, $\pi_{11}$;
   $\chi^2(1)$. Inputs are the four transition counts $n_{00}, n_{01}, n_{10}, n_{11}$.
 - **What it catches**: violation clustering, typically volatility clustering that the method did not
   track. A method with a long window reacts slowly after a shock, so one violation is followed by more
   ($\pi_{11} \gg \pi_{01}$). Historical simulation with 1000 days is the textbook example.
 - It does not test the frequency. Constant violations (always or never) have $\text{LR}_{\text{ind}} = 0$.
-- Conditional coverage: $\text{LR}_{\text{cc}} = \text{LR}_{\text{uc}} + \text{LR}_{\text{ind}}$, $\chi^2(2)$. It rejects when either part fails.
+- Conditional coverage: $\text{LR}_ {\text{cc}} = \text{LR}_ {\text{uc}} + \text{LR}_ {\text{ind}}$, $\chi^2(2)$. It rejects when either part fails.
 - Empty cells (for example no violation ever followed by a violation) are handled with $0 \ln 0 = 0$; rows
   with no observations contribute nothing.
 - This only sees dependence at lag 1. Clusters that come in on a weekly scale are partly picked up,
@@ -239,7 +239,7 @@ What this shows:
 Coverage tests answer "is the forecast calibrated?". They cannot rank two calibrated forecasts, and a
 constant unconditional quantile also passes Kupiec. A **scoring rule** compares forecasts directly.
 
-- **Pinball loss** of $q_t = -\text{VaR}_t$: $\rho_\alpha(r - q) = (\alpha - 1[r < q]) (r - q)$. Under-prediction
+- **Pinball loss** of $q_t = -\text{VaR}_ t$: $\rho_\alpha(r - q) = (\alpha - 1[r < q]) (r - q)$. Under-prediction
   of a loss is penalised with weight $1 - \alpha$, over-prediction with weight $\alpha$.
 - **Proper** (in fact consistent for the $\alpha$-quantile): $E[\rho_\alpha(Y - q)]$ is minimised at the true
   $\alpha$-quantile of $Y$, because its derivative in $q$ is $F(q) - \alpha$, which is zero at the quantile, negative
