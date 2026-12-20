@@ -321,35 +321,35 @@ cross-checks entries 1-6 with an interleaved A/B measurement.
 - **Thread-level parallelism inside `KDEHDI.forecast_windows`** (blocks in a thread pool; numpy
   releases the GIL). Would be bit-identical, but it duplicates what entry 7 does across symbols,
   adds code to a method, and fights the same power limits. Not tried.
+- **Engine: predict once per refit block when `predict` ignores `recent`.** For example, a class
+  attribute `predict_uses_recent = False` in `engine/base.py`, and the engine repeats the row for the
+  block. Identical output by construction. `student_t` would make 2163 `predict` calls on KO instead of
+  10814 since it refits every 5 days and that fit is used to predict the next five. Estimated running time gain from 3.4 to 0.7 s, total about 11 to 8 s. Not applied: with the default settings only
+  `student_t` would gain (the other classical and HDI methods refit daily, and the CNN's input changes
+  every day), and it would save under a minute over the 20 symbols. In return, the shared
+  interface would get an extra flag, and a method that set it wrongly would silently repeat stale
+  forecasts.
 
 ## Proposals (need approval; not applied)
 
-**Interface or shared files (coordinator):**
-
-1. **Engine: predict once per refit block when `predict` ignores `recent`** (Student-t; also
-   any model whose forecast is fixed between refits). For example, a class attribute
-   `predict_uses_recent = False` in `engine/base.py`, and the engine repeats the row for the
-   block. `student_t` would make 2163 `predict` calls on KO instead of 10814: estimated 3.4 to
-   0.7 s, total about 11 to 8 s per symbol (estimate). Identical output by construction.
-
 **Numerics-preserving, but a policy choice (author):**
 
-2. **NaN fill off during CNN fits** (above): bit-identical, 4% faster, at the cost of torch's
+1. **NaN fill off during CNN fits** (above): bit-identical, 4% faster, at the cost of torch's
    uninitialized-memory safety net.
 
 **Modelling changes (would change the golden results; not optimizations):**
 
-3. CNN: mixed precision or bfloat16, a larger batch, a different optimizer or learning-rate schedule,
+2. CNN: mixed precision or bfloat16, a larger batch, a different optimizer or learning-rate schedule,
    GPU training as the reference, or `torch.compile` (fused kernels change float32 rounding).
-4. CNN: warm-starting each refit from the previous network (fewer epochs). This would also make a
+3. CNN: warm-starting each refit from the previous network (fewer epochs). This would also make a
    fit depend on the previous one. And it'd impact only the every-250-days refit.
-5. Student-t: warm-starting L-BFGS-B from the previous fit (fewer iterations). The spec requires
+4. Student-t: warm-starting L-BFGS-B from the previous fit (fewer iterations). The spec requires
    that a fit never depends on an earlier one.
-6. KDE: a coarser grid (`grid_size` 1024), a different bandwidth or an analytic FFT of the kernel.
+5. KDE: a coarser grid (`grid_size` 1024), a different bandwidth or an analytic FFT of the kernel.
 
 **New dependency (approval needed):**
 
-7. **Numba** for `hdi_kde`'s per-window passes (`_mass_curve` and the tail sums) and the
+6. **Numba** for `hdi_kde`'s per-window passes (`_mass_curve` and the tail sums) and the
    Student-t likelihood. Fusing the half-dozen array passes into one loop per window would cut the
    memory traffic that dominates now. The gain is not measured. Bit-identity is not automatic:
    numpy's pairwise summation and cumsum order would have to be reproduced exactly, or the golden
