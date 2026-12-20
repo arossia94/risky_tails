@@ -14,9 +14,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def _read(rel: str) -> str:
+    """The file without its ``$`` signs, so a header or sentence matches with or without math notation."""
+    return (ROOT / rel).read_text(encoding="utf8").replace("$", "")
+
+
 def _tables(rel: str) -> list[tuple[list[str], list[list[str]]]]:
     """All pipe tables of a markdown file: (header cells, rows of cells)."""
-    out, lines = [], (ROOT / rel).read_text(encoding="utf8").splitlines()
+    out, lines = [], _read(rel).splitlines()
     i = 0
     while i < len(lines):
         if lines[i].strip().startswith("|") and i + 1 < len(lines) and set(lines[i + 1].replace("|", "").strip()) <= set("-: "):
@@ -48,7 +53,7 @@ def _num(cell: str) -> float:
 
 
 def _require(rel: str, sentence: str) -> None:
-    text = " ".join((ROOT / rel).read_text(encoding="utf8").split())
+    text = " ".join(_read(rel).split())
     if sentence not in text:
         raise RuntimeError(f"{rel}: the sentence {sentence!r} is no longer there")
 
@@ -76,8 +81,9 @@ def quoted() -> dict:
 
     gaps = {}
     for r in _find(hd, "law", "gap"):
-        if r["law"] in ("normal", "t3"):
-            gaps[(r["law"], float(r["alpha"].strip("%")) / 100)] = _num(r["gap"]) / 100  # points -> fraction
+        law = r["law"].replace("_", "")  # "t_3" in math notation
+        if law in ("normal", "t3"):
+            gaps[(law, float(r[r"\alpha"].strip("%")) / 100)] = _num(r["gap"]) / 100  # points -> fraction
     if len(gaps) != 6:
         raise RuntimeError("docs/methods/hdi_bound.md: expected the six i.i.d. gaps (normal and t3, three levels)")
     out["hdi_iid_gap"] = gaps

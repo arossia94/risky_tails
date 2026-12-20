@@ -11,50 +11,43 @@ Source: G. Petneházi, *Quantile Convolutional Neural Networks for Value at Risk
 
 The classical estimators (historical, Gaussian, Student-t) treat the last 1000 returns as an i.i.d. sample
 and read off a quantile. They ignore the *order* of the returns, so they cannot react to "the last two
-weeks were violent". A conditional quantile model instead estimates `q_alpha(r_t | r_{t-1}, r_{t-2}, ...)`,
+weeks were violent". A conditional quantile model instead estimates $q_\alpha(r_t | r_{t-1}, r_{t-2}, ...)$,
 a function of the recent path. The QCNN learns that function with a small convolutional network. It is
 trained directly on the quantity we want, a quantile, through the pinball loss. The network outputs
 quantiles, not a mean and variance plugged into an assumed distribution.
 
 ## 2. Quantile regression and the pinball loss
 
-For a level `tau` in (0, 1) and residual `u = y - q`, the pinball (check) loss is
+For a level $\tau$ in $(0, 1)$ and residual $u = y - q$, the pinball (check) loss is
 
-```
-rho_tau(u) = tau * u          if u >= 0
-           = (tau - 1) * u    if u <  0
-```
+$$\rho_\tau(u) = \tau u \quad \text{if } u \ge 0, \qquad \rho_\tau(u) = (\tau - 1) u \quad \text{if } u < 0$$
 
 It is the paper's eq. (1), summed over observations. It is an asymmetric absolute value. Under-predicting
-`y` costs `tau` per unit, and over-predicting costs `1 - tau` per unit.
+$y$ costs $\tau$ per unit, and over-predicting costs $1 - \tau$ per unit.
 
-**Why its minimizer is the tau-quantile.** Let `Y` have CDF `F` and consider the constant forecast `q`. Then
+**Why its minimizer is the $\tau$-quantile.** Let $Y$ have CDF $F$ and consider the constant forecast $q$. Then
 
-```
-L(q) = E[rho_tau(Y - q)] = tau * E[(Y - q) 1{Y >= q}] + (tau - 1) * E[(Y - q) 1{Y < q}].
-```
+$$L(q) = E[\rho_\tau(Y - q)] = \tau E[(Y - q) 1[Y \ge q]] + (\tau - 1) E[(Y - q) 1[Y < q]].$$
 
-Differentiate under the expectation. Moving `q` up by `dq` lowers the first term by `tau * P(Y >= q) dq`
-and raises the second by `(1 - tau) * P(Y < q) dq`, so
+Differentiate under the expectation. Moving $q$ up by $dq$ lowers the first term by $\tau P(Y \ge q) dq$
+and raises the second by $(1 - \tau) P(Y < q) dq$, so
 
-```
-L'(q) = -tau * (1 - F(q)) + (1 - tau) * F(q) = F(q) - tau.
-```
+$$L'(q) = -\tau (1 - F(q)) + (1 - \tau) F(q) = F(q) - \tau.$$
 
-`L` is convex, and `L'(q) = 0` exactly when `F(q) = tau`. The minimizer is the tau-quantile. The argument
-works conditionally as well. If `q(x)` ranges over a rich enough function class, minimizing
-`E[rho_tau(Y - q(X))]` gives `q(x) = F^{-1}_{Y|X=x}(tau)` for each `x`. That is quantile regression
-(Koenker). Replacing the linear `q(x)` with a neural network gives *deep* quantile regression. The same
+$L$ is convex, and $L'(q) = 0$ exactly when $F(q) = \tau$. The minimizer is the $\tau$-quantile. The argument
+works conditionally as well. If $q(x)$ ranges over a rich enough function class, minimizing
+$E[\rho_\tau(Y - q(X))]$ gives $q(x) = F^{-1}_{Y|X=x}(\tau)$ for each $x$. That is quantile regression
+(Koenker). Replacing the linear $q(x)$ with a neural network gives *deep* quantile regression. The same
 argument underlies the pinball-loss score in our backtest: it is a strictly consistent scoring function
 for quantiles, so the true quantile has the lowest expected score.
 
 Two practical remarks:
 
-- The loss is not differentiable at `u = 0`, but subgradients work fine with SGD-type optimizers.
-- At `tau = 0.01` only 1% of the observations sit below the target quantile, so the gradient signal
+- The loss is not differentiable at $u = 0$, but subgradients work fine with SGD-type optimizers.
+- At $\tau = 0.01$ only 1% of the observations sit below the target quantile, so the gradient signal
   that pins down the tail comes from about 10 observations per 1000 days. See section 6.
 
-`VaR_alpha = -q_alpha` (the project sign convention), so a network trained at `tau = alpha` produces VaR
+$\text{VaR}_\alpha = -q_\alpha$ (the project sign convention), so a network trained at $\tau = \alpha$ produces VaR
 directly.
 
 ## 3. Architecture
@@ -63,33 +56,31 @@ The architecture follows the paper's Sec. 3.3 (a WaveNet-style network):
 
 | layer | what it does |
 |---|---|
-| input | `L = 128` standardized log returns `z_{t-127}, ..., z_t`, one channel |
+| input | $L = 128$ standardized log returns $z_{t-127}, ..., z_t$, one channel |
 | 6 x causal dilated Conv1d | 8 filters, kernel size 2, dilation 1, 2, 4, 8, 16, 32, ReLU |
-| 1x1 Conv1d (linear) | one output channel per alpha (here 3) |
-| monotone head | `q_1 = c_1`, `q_k = q_{k-1} + softplus(c_k)` |
+| 1x1 Conv1d (linear) | one output channel per $\alpha$ (here 3) |
+| monotone head | $q_1 = c_1$, $q_k = q_{k-1} + \text{softplus}(c_k)$ |
 
-- **Causal** means the output at position t sees only inputs at positions `<= t`. It is implemented by
+- **Causal** means the output at position $t$ sees only inputs at positions $\le t$. It is implemented by
   padding on the left only.
-- **Dilated** means layer l skips `2^(l-1) - 1` points between its two taps. The receptive field grows
-  exponentially: `1 + sum(dilations) = 64` days. The forecast for tomorrow depends on the last 64
+- **Dilated** means layer $l$ skips $2^{l-1} - 1$ points between its two taps. The receptive field grows
+  exponentially: $1 + \sum_{l=1}^{6} 2^{l-1} = 64$ days. The forecast for tomorrow depends on the last 64
   returns. The other 64 positions of the 128-long input matter only during training (see below).
 - **Sequence to sequence.** The network outputs a value at each of the 128 positions. The target at
-  position t is the next return `z_{t+1}` ("the output sequences are the inputs shifted by 1 step"). One
+  position $t$ is the next return $z_{t+1}$ ("the output sequences are the inputs shifted by 1 step"). One
   training sequence therefore holds 128 forecasting problems. For prediction only the last position is
   used: it is the forecast for the day after the input ends.
-- **Size.** 6 conv layers with `1*8*2 + 5*(8*8*2)` weights plus biases, and the head: 731 parameters in
+- **Size.** 6 conv layers with $1 \cdot 8 \cdot 2 + 5 \cdot (8 \cdot 8 \cdot 2)$ weights plus biases, and the head: 731 parameters in
   total. It is a very small network.
 
-### One network for all alphas, and quantile crossing
+### One network for all values of $\alpha$, and quantile crossing
 
 The paper trains one single-output network per quantile level. Here one network outputs all levels. The
-1x1 head emits `c_1, c_2, c_3`, and the quantiles (alphas sorted ascending) are
+1x1 head emits $c_1, c_2, c_3$, and the quantiles (values of $\alpha$ sorted ascending) are
 
-```
-q_{alpha_1} = c_1,   q_{alpha_k} = q_{alpha_{k-1}} + softplus(c_k)  (k >= 2)
-```
+$$q_{\alpha_1} = c_1, \qquad q_{\alpha_k} = q_{\alpha_{k-1}} + \text{softplus}(c_k) \quad (k \ge 2)$$
 
-Because `softplus > 0`, `q_{0.01} <= q_{0.025} <= q_{0.05}` holds for every input. It holds exactly, not
+Because $\text{softplus} > 0$, $q_{0.01} \le q_{0.025} \le q_{0.05}$ holds for every input. It holds exactly, not
 on average. Separately trained networks can *cross*: a 1% quantile above the 5% quantile, which is a
 logically impossible forecast. They often do on inputs unlike the training data. The loss is the mean of
 the pinball losses of all levels. Sharing the convolutional trunk also lets the rarer 1% level borrow
@@ -124,12 +115,12 @@ Each fit works like this. Numbers are for a 1000-day fit, with the 2500-day fit 
    [500], is a chronological validation block used only for early stopping.
 2. **Standardization.** The mean and standard deviation of the 800 [2000] training days are stored in
    `params`. Both inputs and targets are standardized, and forecasts are mapped back with
-   `q = mu + sd * q_z`.
+   $q = \mu + \text{sd} \cdot q_z$.
 3. **Training sequences.** These are all overlapping 129-day windows inside the training days (stride 1,
    672 [1872] sequences). The first 128 days are the input, and the same 128 days shifted by one are the
    target.
 4. **Optimization.** Adadelta (lr 1.0, rho 0.95, eps 1e-7), mini-batches of 128 sequences, shuffled
-   every epoch, at most 128 epochs. The pinball loss is averaged over positions and alphas. An epoch has
+   every epoch, at most 128 epochs. The pinball loss is averaged over positions and values of $\alpha$. An epoch has
    6 [15] gradient steps, so a longer history also means more steps per epoch.
 5. **Early stopping.** After every epoch, the validation loss is the pinball loss of the *last-position*
    forecast for each validation day, exactly as the forecast is used. If it has not improved for 16
@@ -137,23 +128,23 @@ Each fit works like this. Numbers are for a 1000-day fit, with the 2500-day fit 
    gradient. Their inputs (the 128 days before each) may overlap the training block, which is legitimate
    because those are past data.
 6. **Initialization.** Glorot-uniform kernels and zero biases (the Keras defaults the paper would have
-   used). One exception: the head bias starts at the empirical alpha-quantiles of the standardized
+   used). One exception: the head bias starts at the empirical $\alpha$-quantiles of the standardized
    training data, so training starts from historical simulation and learns the conditional correction.
 7. **Prediction.** For each day until the next refit, `predict` runs one forward pass on the last 128
-   returns and returns `-q` for each alpha.
+   returns and returns $-q$ for each $\alpha$.
 
 **Determinism.** Weight initialization and shuffling draw from a `torch.Generator` seeded with
 `rng.integers(2**63)` from the engine's per-(symbol, refit) stream. `torch.use_deterministic_algorithms(True)`
 is set. torch runs on one CPU thread inside `fit` and `predict`, and the previous setting is restored
 afterwards. The thread pinning matters: on CPU, float32 convolution sums are reduced in a
-thread-count-dependent order. With 6 threads and with 1 thread, the forecasts differed at the 1e-5
+thread-count-dependent order. With 6 threads and with 1 thread, the forecasts differed at the $10^{-5}$
 relative level. With one thread, forecasts are bit-identical run to run and across core counts. One
 thread was also about 2x faster than six for this tiny network.
 
 **GPU.** `device="cuda"` (or `"auto"`) trains on an NVIDIA GPU. The trained network is moved back to CPU
 for `predict`, because single-sample forward passes are faster on CPU than through GPU kernel launches. On
 the development machine (GTX 1060 Max-Q, Pascal sm_61) training was about 5x faster per epoch than on CPU.
-GPU runs were bit-identical run to run on that GPU, but they differ from CPU runs at about 1e-4 relative.
+GPU runs were bit-identical run to run on that GPU, but they differ from CPU runs at about $10^{-4}$ relative.
 The golden outputs must therefore be produced on CPU. Note that the PyPI torch wheel for Windows is
 CPU-only. GPU use needs the CUDA build (`--index-url https://download.pytorch.org/whl/cu126`; the cu128+
 builds have dropped Pascal GPUs).
@@ -227,17 +218,17 @@ ES only through extra machinery, such as averaging many quantile levels or a joi
   - 1000 days (about 4 years) is more current, but may contain no crisis.
 
   If today's volatility is unlike anything in the window, the network is guessing. Inputs are scaled with
-  the window's `sd`, so they arrive on the wrong scale, and ReLU networks then extrapolate linearly, which
+  the window's $\text{sd}$, so they arrive on the wrong scale, and ReLU networks then extrapolate linearly, which
   can be too timid or too wild. A new regime is learned only at the next refit.
 - **Uneven history in `qcnn`.** Its first six fits (about six years) use fewer than 2500 days, so early and
   late forecasts do not come from equal amounts of data.
 - **Implausible signs.** Nothing forces the 5% quantile to be below zero. An overfitted network can
   forecast a positive quantile, which gives a negative VaR (seen on KO in both variants, section 7).
-- **Quantile crossing.** Separately trained quantile networks can produce `VaR_1% < VaR_5%`. The monotone
+- **Quantile crossing.** Separately trained quantile networks can produce $\text{VaR}_{0.01} < \text{VaR}_{0.05}$. The monotone
   head rules this out by construction. The cost is that the 2.5% and 5% levels are tied to the 1% base
   output. Where the base is badly estimated, the others shift with it.
 - **Coverage is not guaranteed.** Minimizing pinball loss on finite, overlapping, non-i.i.d. data does
-  not guarantee an alpha violation rate out of sample. As with every method here, the backtest reports
+  not guarantee an $\alpha$ violation rate out of sample. As with every method here, the backtest reports
   the realized rate. Nothing is assumed.
 - **Seed sensitivity.** Different seeds give different networks. Results are reproducible for the
   project seed, but the seed-to-seed spread is part of the method's real uncertainty and is not shown
@@ -277,7 +268,7 @@ A first look at KO (CPU), as a sanity check only; the backtest module does the r
 | mean VaR at 2.5% | 0.0250 | 0.0241 |
 | mean VaR at 5% | 0.0193 | 0.0187 |
 | days with a negative VaR at any level | 2 | 4 |
-| negative (day, alpha) entries | 2 | 5 |
+| negative (day, $\alpha$) entries | 2 | 5 |
 
 How to read it:
 
