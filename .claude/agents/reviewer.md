@@ -33,12 +33,15 @@ Write findings to `reports/review.md`. Independent check scripts go in `reports/
     never enters pinball, FZ0 or DM.
   - The engine's `train_window` is a maximum: early CNN fits use less than 2500 days. Your alignment check
     must cover these early fits too.
-- **Known open points** to confirm or dismiss, with evidence:
-  - `StudentT.fit` does not check `res.success`.
-  - On i.i.d. data EmpiricalHDI's true violation chance exceeds its reported level by 0.2-0.4 points
-    (`docs/methods/hdi_bound.md`, section 7). The cause is not isolated.
+- **Points settled in earlier passes** (see `reports/review.md`). Re-check them only if the code or data changed:
+  - `StudentT.fit` does not check `res.success`: no failures in 38,080 fits (L2).
+  - On i.i.d. data EmpiricalHDI's true violation chance exceeds its reported level by 0.2-0.4 points. The cause
+    is explained in `docs/methods/hdi_bound.md`, section 7 (M1).
+- **Known limitations** to keep stated wherever they matter:
   - `qcnn` against `qcnn_w1000` changes two things at once: more history and more training steps per epoch.
-  - The CNN results come from one seed.
+  - The main tables use one CNN seed. Three more seeds were run for `qcnn` only, not for `qcnn_w1000`
+    (`reports/seeds/`, summary in `compare_seeds.txt`). Check that claims which depend on the seed
+    (per-symbol rankings, Newey-West significance) are presented as such.
 Rank the findings by severity. Each needs a concrete failure scenario.
 
 ## Pass 2: claims check (after the reporter has built the report and notebook)
