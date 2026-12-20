@@ -52,6 +52,7 @@ with a coverage test against that level. What each test checks, and how to read 
 | `src/tailrisk/engine/` | rolling engine: windows, refits, seeding, alignment |
 | `src/tailrisk/methods/` | one module per method (`historical`, `parametric`, `hdi`, `qcnn`) |
 | `src/tailrisk/backtest.py`, `run.py` | tests, scores and the command-line run |
+| `src/tailrisk/explorer/` | interactive page: pick a window, see every method's next-day forecast |
 | `docs/` | engine contract, method explainers, performance log |
 | `tests/` | unit tests, and golden forecasts that pin the outputs for performance work |
 | `benchmarks/` | timing and golden-output scripts |
@@ -100,6 +101,19 @@ Commands are for Windows; on Linux or macOS use `.venv/bin/python` instead of `.
    The full run (20 symbols, 8 methods) takes a few hours on a laptop, most of it training the CNNs.
    `--n-jobs` runs symbols in parallel with identical results, and `--methods` / `--symbols` restrict the
    run. All randomness is seeded, so a rerun on CPU gives the same forecasts bit for bit.
+
+## Exploring a window interactively
+With the data downloaded, this opens a local page in the browser:
+
+```
+.venv\Scripts\python -m tailrisk.explorer
+```
+
+Pick a symbol and drag a window over its history. The page shows the returns in the window, each method's
+VaR and ES for the next day with the return distribution behind them, and how the forecasts fare over the days
+that follow. The forecasts are computed on request by the methods in this repo, so any window from 100 to 2500 days
+works. The CNNs are the exception: they predict quantiles without a distribution, and the page shows their
+saved backtest forecasts (`reports/forecasts/`, from step 5 above), which do not depend on the chosen window.
 
 ## License and attribution
 The code is under the MIT License ([LICENSE](LICENSE)). The data comes from TroveLedger under

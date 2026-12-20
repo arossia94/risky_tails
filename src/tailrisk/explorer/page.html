@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risky Tails: window explorer</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --bar: #a6a6a6; --hist: #dcdcdc; --wash: rgba(25,25,25,.06); --ring: rgba(11,11,11,.10); --accent: #1b64be;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --bar: #757575; --hist: #3a3a3a; --wash: rgba(255,255,255,.08); --ring: rgba(255,255,255,.10); --accent: #6aabf1;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1360px; margin: 0 auto; padding: 20px 20px 40px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 0; }
+h3 { font-size: 13px; margin: 0; display: flex; align-items: center; gap: 6px; }
+p { margin: 4px 0 0; color: var(--ink2); max-width: 100ch; }
+a { color: var(--accent); }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 14px 16px; margin-top: 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; margin-top: 14px; }
+.controls label, .field { display: grid; gap: 3px; font-size: 12px; color: var(--ink2); }
+select, input, button { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; height: 32px; padding: 0 8px; }
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type=number] { width: 84px; }
+.row { display: flex; gap: 4px; }
+.seg { display: flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.seg button[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: start; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 28px; margin-top: 10px; }
+.split h3 { margin-bottom: 8px; }
+.panels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 20px; margin-top: 12px; }
+@media (max-width: 1080px) { .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .split, .panels { grid-template-columns: minmax(0, 1fr); } }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { font-size: 11px; fill: var(--ink2); font-variant-numeric: tabular-nums; }
+svg text.strong { fill: var(--ink); font-weight: 600; }
+#overview { touch-action: none; cursor: pointer; margin-top: 8px; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 10px 0 0; }
+.stats div { display: grid; }
+.stats dt { font-size: 12px; color: var(--ink2); }
+.stats dd { margin: 0; font-size: 16px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 4px; }
+.chips button { height: 26px; font-size: 12px; display: flex; gap: 6px; align-items: center; border-color: var(--ring); }
+.chips button[aria-pressed=false] { color: var(--ink2); }
+.chips button[aria-pressed=false] svg { opacity: .25; }
+.chips svg, td svg, h3 svg, #tip svg { width: 20px; height: 8px; flex: none; display: inline-block; vertical-align: middle; }
+.panel .nums { font-size: 12px; color: var(--ink2); margin: 2px 0 4px; min-height: 36px; }
+.panel .nums b { color: var(--ink); font-size: 15px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: 8px; }
+th, td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-size: 12px; font-weight: 500; color: var(--ink2); }
+th:first-child, td:first-child { text-align: left; }
+thead tr:first-child th[colspan] { text-align: center; color: var(--ink); }
+.stale { opacity: .45; transition: opacity .15s .15s; }
+#tip { position: fixed; z-index: 9; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.15); display: none; max-width: 300px; }
+#tip div { display: flex; gap: 6px; align-items: center; color: var(--ink2); }
+#tip b { color: var(--ink); min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; }
+#tip .t { color: var(--ink); font-weight: 600; }
+#error { color: var(--ink); border-color: #dc3c3d; display: none; }
+footer { margin-top: 16px; font-size: 12px; color: var(--ink2); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Window explorer</h1>
+  <p>Pick a symbol and a window of past daily log returns. Each method is fitted on that window only and forecasts
+    the next trading day. Then the window rolls forward one day at a time, as in the backtest.</p>
+
+  <div class="controls">
+    <label>Symbol <select id="symbol"></select></label>
+    <div class="field"><span id="l-date">Last day of the window</span>
+      <div class="row"><button id="prev" aria-label="One day earlier">‹</button>
+        <input type="date" id="date" aria-labelledby="l-date">
+        <button id="next" aria-label="One day later">›</button></div></div>
+    <label>Jump to <select id="jump">
+      <option value="">choose an event</option>
+      <option value="1987-10-16">Before the 1987 crash</option>
+      <option value="2008-09-12">Before Lehman (2008)</option>
+      <option value="2020-02-21">Before the 2020 pandemic sell-off</option>
+      <option value="2021-12-31">Before the 2022 rate shock</option>
+      <option value="9999">End of the data</option></select></label>
+    <div class="field"><span id="l-win">Window length (trading days)</span>
+      <div class="row"><input type="number" id="window" step="10" aria-labelledby="l-win">
+        <div class="seg" id="presets"></div></div></div>
+    <label>Days shown after the window <select id="days">
+      <option value="21">21 (a month)</option><option value="63">63 (a quarter)</option>
+      <option value="250">250 (a year)</option><option value="1000">1000 (4 years)</option></select></label>
+    <div class="field"><span>Level α</span><div class="seg" id="alpha"></div></div>
+  </div>
+  <div id="error" class="card" role="alert"></div>
+
+  <section class="card">
+    <div class="head"><h2 id="o-title">All daily returns</h2>
+      <p style="margin:0">Drag the shaded window to move it, or its edges to resize it. Arrow keys move it by a day, Page Up/Down by a month.</p></div>
+    <svg id="overview" height="96" tabindex="0" role="slider" aria-label="Position of the window"></svg>
+  </section>
+
+  <section class="card">
+    <h2>Returns in the window, and the days after it</h2>
+    <p>After the window, each line is minus the VaR forecast for that day, made the day before. A tick below the chart
+      marks a breach: a day when the return fell below the line. Student-t is refitted every 5 days, the CNNs every 250, the
+      others daily.</p>
+    <div class="chips" id="chips" role="group" aria-label="Methods shown"></div>
+    <div class="split">
+      <div><h3 id="w-sub"></h3>
+        <svg id="left" height="270" tabindex="0" role="img" aria-label="Daily returns in the window"></svg>
+        <dl class="stats" id="stats"></dl></div>
+      <div><h3 id="f-sub"></h3>
+        <svg id="right" height="270" tabindex="0" role="img" aria-label="Returns after the window and the VaR of each method"></svg></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="head"><div><h2 id="d-title"></h2><p id="d-sub"></p></div>
+      <div class="seg" id="view"></div></div>
+    <div class="panels" id="panels"></div>
+  </section>
+
+  <section class="card">
+    <h2>The numbers</h2><p id="t-sub"></p>
+    <div class="scroll"><table id="table"></table></div>
+  </section>
+  <footer>VaR and ES are losses, so positive numbers; the charts draw them at minus their value. Data:
+    <a href="https://huggingface.co/datasets/Traders-Lab/TroveLedger">TroveLedger</a> (CC BY-NC-SA 4.0, Yahoo Finance
+    via yfinance), prices adjusted for splits and dividends.</footer>
+</main>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = {symbol: null, end: 0, window: 1000, alpha: 0.05, days: 63, view: "all",
+           on: new Set(["historical", "student_t", "hdi_kde", "qcnn"])};
+const D = {meta: null, series: null, day: null, path: null};
+
+// ---------------------------------------------------------------- helpers
+function svg(tag, attrs, parent, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function html(tag, parent, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const pct = (v, d = 2) => v == null ? "–" : (100 * v).toFixed(d).replace("-", "−").replace(/^−(0(\.0+)?)$/, "$1") + "%";
+const color = m => `var(--m-${m})`;
+const method = m => D.meta.methods.find(x => x.name === m);
+const DASH = {"-": "none", "--": "5 3", "-.": "7 2.5 1.5 2.5"};
+const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+function key(m, parent) {
+  const s = svg("svg", {viewBox: "0 0 20 8", "aria-hidden": "true"}, parent);
+  svg("line", {x1: 0, x2: 20, y1: 4, y2: 4, "stroke-width": 2.5, "stroke-dasharray": DASH[method(m).line], style: `stroke:${color(m)}`}, s);
+}
+function niceStep(span, n) {
+  const raw = span / n, p = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map(k => k * p).find(s => s >= raw);
+}
+function ticks(a, b, n) {
+  const s = niceStep(b - a, n), out = [];
+  for (let k = Math.ceil(a / s - 1e-9); k * s <= b + 1e-12; k++) out.push(k * s);
+  return out;
+}
+const tickLabel = (v, step) => pct(v, Math.max(0, -Math.floor(Math.log10(100 * step) + 1e-9)));
+
+// Positions where a new year, quarter or month starts: the finest unit that fits.
+function dateTicks(dates, width) {
+  const room = width / 64;
+  const units = [[d => d.slice(0, 7), d => "JanFebMarAprMayJunJulAugSepOctNovDec".substr(3 * (+d.slice(5, 7) - 1), 3) + " " + d.slice(0, 4)]];
+  units.push([d => d.slice(0, 4) + Math.floor((+d.slice(5, 7) - 1) / 3), units[0][1]]);
+  for (const y of [1, 2, 5, 10, 20]) units.push([d => Math.floor(+d.slice(0, 4) / y), d => d.slice(0, 4)]);
+  for (const [unit, label] of units) {
+    const at = [];
+    for (let i = 1; i < dates.length; i++) if (unit(dates[i]) !== unit(dates[i - 1])) at.push([i, label(dates[i])]);
+    if (at.length <= room) return at;
+  }
+  return [];
+}
+
+// ---------------------------------------------------------------- tooltip and hover, shared by every chart
+function showTip(x, y, title, rows) {
+  const t = $("tip");
+  t.replaceChildren();
+  html("div", t, title, "t");
+  for (const r of rows) {
+    const d = html("div", t);
+    if (r.method) key(r.method, d);
+    html("b", d, r.value);
+    html("span", d, r.label);
+  }
+  t.style.display = "block";
+  const b = t.getBoundingClientRect();
+  t.style.left = (x + 16 + b.width > innerWidth ? x - b.width - 16 : x + 16) + "px";
+  t.style.top = clamp(y - b.height / 2, 4, innerHeight - b.height - 4) + "px";
+}
+// `at(i)` gives {x, title, rows} for position i of n. Pointer and arrow keys drive the same readout.
+function hover(root, n, indexAt, at, top, bottom) {
+  const line = svg("line", {y1: top, y2: bottom, style: "stroke:var(--ink2);stroke-width:1;display:none"}, root);
+  let i = null;
+  const show = (clientX, clientY) => {
+    const p = at(i), box = root.getBoundingClientRect();
+    line.setAttribute("x1", p.x); line.setAttribute("x2", p.x); line.style.display = "";
+    showTip(clientX ?? box.left + p.x, clientY ?? box.top + box.height / 2, p.title, p.rows);
+  };
+  const hide = () => { line.style.display = "none"; $("tip").style.display = "none"; i = null; };
+  root.onpointermove = e => { i = clamp(Math.round(indexAt(e.clientX - root.getBoundingClientRect().left)), 0, n - 1); show(e.clientX, e.clientY); };
+  root.onpointerleave = hide;
+  root.onblur = hide;
+  root.onkeydown = e => {
+    const step = {ArrowLeft: -1, ArrowRight: 1, PageUp: 21, PageDown: -21}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    i = i === null ? (step > 0 ? 0 : n - 1) : clamp(i + step, 0, n - 1);
+    show();
+  };
+}
+
+// ---------------------------------------------------------------- overview strip with the window brush
+function drawOverview() {
+  const root = $("overview"), W = root.clientWidth, H = 96, base = 78, {dates, returns: r} = D.series, n = r.length;
+  root.replaceChildren();
+  const X = i => i / n * W, top = Math.max(...r.map(Math.abs)), Y = v => base / 2 - v / top * (base / 2 - 2);
+  const a = S.end - S.window, b = S.end, c = Math.min(n, S.end + S.days);
+  svg("rect", {x: X(a), y: 0, width: X(b) - X(a), height: base, style: "fill:var(--accent);opacity:.18"}, root);
+  svg("rect", {x: X(b), y: 0, width: X(c) - X(b), height: base, style: "fill:var(--wash)"}, root);
+  let d = "";
+  for (let px = 0; px < W; px++) {  // the range of returns inside each pixel
+    const part = r.slice(Math.floor(px / W * n), Math.max(Math.floor((px + 1) / W * n), Math.floor(px / W * n) + 1));
+    d += `M${px + .5} ${Y(Math.max(0, ...part)).toFixed(1)}V${Y(Math.min(0, ...part)).toFixed(1)}`;
+  }
+  svg("path", {d, style: "stroke:var(--ink2);stroke-width:1;fill:none;pointer-events:none"}, root);
+  for (const x of [X(a), X(b)]) {
+    svg("line", {x1: x, x2: x, y1: 0, y2: base, style: "stroke:var(--accent);stroke-width:2"}, root);
+    svg("rect", {x: x - 3, y: base / 2 - 10, width: 6, height: 20, rx: 3, style: "fill:var(--accent)"}, root);
+  }
+  svg("line", {x1: 0, x2: W, y1: base, y2: base, style: "stroke:var(--axis)"}, root);
+  for (const [i, t] of dateTicks(dates, W)) if (X(i) > 14 && X(i) < W - 14) svg("text", {x: X(i), y: H - 3, "text-anchor": "middle"}, root, t);
+  const ends = [X(a), X(b)];
+  root.style.cursor = "grab";
+  root.dataset.ends = ends.join();
+  $("o-title").textContent = `${S.symbol}: all daily returns, ${dates[0].slice(0, 4)} to ${dates[n - 1].slice(0, 4)}`;
+  root.setAttribute("aria-valuemin", S.window); root.setAttribute("aria-valuemax", n); root.setAttribute("aria-valuenow", S.end);
+  root.setAttribute("aria-valuetext", `window from ${dates[a]} to ${dates[b - 1]}`);
+}
+function brush() {
+  const root = $("overview");
+  let drag = null;
+  const zone = x => {
+    const [a, b] = root.dataset.ends.split(",").map(Number), inner = Math.min(5, (b - a) / 4);
+    return x > a - 12 && x < a + inner ? "start" : x > b - inner && x < b + 12 ? "end" : x >= a && x <= b ? "move" : "jump";
+  };
+  const day = x => x / root.clientWidth * D.series.returns.length;
+  root.onpointerdown = e => {
+    const x = e.clientX - root.getBoundingClientRect().left;
+    let kind = zone(x);
+    if (kind === "jump") { set({end: Math.round(day(x) + S.window / 2)}, true); kind = "move"; }
+    drag = {kind, x, end: S.end, window: S.window};
+    root.setPointerCapture(e.pointerId);
+  };
+  root.onpointermove = e => {
+    const x = e.clientX - root.getBoundingClientRect().left;
+    if (!drag) { root.style.cursor = {start: "ew-resize", end: "ew-resize", move: "grab", jump: "pointer"}[zone(x)]; return; }
+    const by = Math.round(day(x) - day(drag.x)), start = drag.end - drag.window;
+    const n = D.series.returns.length, lo = D.meta.min_window, hi = D.meta.max_window;
+    if (drag.kind === "move") set({end: drag.end + by}, true);
+    else if (drag.kind === "start") set({window: clamp(drag.window - by, lo, Math.min(hi, drag.end))}, true);
+    else { const w = clamp(drag.window + by, lo, Math.min(hi, n - start)); set({end: start + w, window: w}, true); }
+  };
+  root.onpointerup = root.onpointercancel = () => { if (drag) { drag = null; set({}); } };
+  root.onkeydown = e => {
+    const by = {ArrowLeft: -1, ArrowRight: 1, PageUp: 21, PageDown: -21}[e.key];
+    if (by) { e.preventDefault(); set({end: S.end + by}); }
+  };
+}
+
+// ---------------------------------------------------------------- returns: the window, and the days after it
+const varOf = m => D.path?.var[m]?.[S.alpha];
+const shown = () => D.meta.methods.map(m => m.name).filter(m => S.on.has(m));
+function yDomain() {
+  const r = D.series.returns.slice(S.end - S.window, S.end + S.days);
+  let lo = Math.min(...r), hi = Math.max(...r);
+  for (const m of shown()) for (const v of varOf(m) ?? []) if (v != null) lo = Math.min(lo, -v);
+  const pad = .04 * (hi - lo);
+  return [lo - pad, hi + pad];
+}
+function frame(root, H, bottom, left, right, dates, n, [lo, hi]) {
+  root.replaceChildren();
+  const W = root.clientWidth, X = i => left + (i + .5) / n * (W - left - right), Y = v => 6 + (hi - v) / (hi - lo) * (bottom - 6);
+  const ts = ticks(lo, hi, 6);
+  for (const t of ts) {
+    svg("line", {x1: left, x2: W - right, y1: Y(t), y2: Y(t), style: `stroke:var(${Math.abs(t) < 1e-12 ? "--axis" : "--grid"})`}, root);
+    svg("text", {x: left - 6, y: Y(t) + 4, "text-anchor": "end"}, root, tickLabel(t, ts[1] - ts[0]));
+  }
+  for (const [i, t] of dateTicks(dates, W - left - right)) {
+    const x = X(i - .5);
+    svg("line", {x1: x, x2: x, y1: bottom, y2: bottom + 4, style: "stroke:var(--axis)"}, root);
+    if (x > left + 20 && x < W - right - 20) svg("text", {x, y: bottom + 16, "text-anchor": "middle"}, root, t);
+  }
+  svg("line", {x1: left, x2: W - right, y1: bottom, y2: bottom, style: "stroke:var(--axis)"}, root);
+  return {W, X, Y, index: x => (x - left) / (W - left - right) * n - .5, step: (W - left - right) / n};
+}
+function bars(root, f, r) {
+  svg("path", {d: r.map((v, i) => `M${f.X(i).toFixed(2)} ${f.Y(0).toFixed(1)}V${f.Y(v).toFixed(1)}`).join(""),
+    style: `stroke:var(--bar);fill:none;stroke-width:${clamp(f.step - 2, 1, 12)}`}, root);
+}
+function drawLeft(dom) {
+  const {dates, returns} = D.series, a = S.end - S.window, r = returns.slice(a, S.end), ds = dates.slice(a, S.end);
+  const f = frame($("left"), 270, 246, 46, 4, ds, r.length, dom);
+  bars($("left"), f, r);
+  hover($("left"), r.length, f.index, i => ({x: f.X(i), title: ds[i], rows: [{value: pct(r[i]), label: "return"}]}), 6, 246);
+  $("w-sub").textContent = `The window: ${r.length} trading days, ${ds[0]} to ${ds[r.length - 1]}`;
+  const n = r.length, mean = r.reduce((s, v) => s + v, 0) / n, mom = k => r.reduce((s, v) => s + (v - mean) ** k, 0) / n;
+  const sd = Math.sqrt(mom(2) * n / (n - 1)), num = v => v.toFixed(2).replace("-", "−");
+  const list = $("stats");
+  list.replaceChildren();
+  for (const [k, v] of [["Mean per day", pct(mean, 3)], ["Standard deviation", pct(sd)], ["Skewness", num(mom(3) / mom(2) ** 1.5)],
+                        ["Excess kurtosis", num(mom(4) / mom(2) ** 2 - 3)], ["Worst day", pct(Math.min(...r))], ["Best day", pct(Math.max(...r))]]) {
+    const d = html("div", list); html("dt", d, k); html("dd", d, v);
+  }
+}
+function drawRight(dom) {
+  const {dates, returns} = D.series, r = returns.slice(S.end, S.end + S.days), ds = dates.slice(S.end, S.end + S.days);
+  const root = $("right"), names = shown();
+  if (!r.length) {
+    root.replaceChildren();
+    root.onpointermove = root.onkeydown = null;
+    svg("text", {x: 46, y: 120}, root, "The window ends with the last return in the data.");
+    $("f-sub").textContent = "After the window";
+    root.setAttribute("height", 270);
+    return;
+  }
+  const rug = 270, rowH = 13, H = rug + rowH * names.length + 4;
+  root.setAttribute("height", H);
+  const f = frame(root, H, 246, 46, 62, ds, r.length, dom);
+  bars(root, f, r);
+  names.forEach((m, row) => {
+    const v = varOf(m), y = rug + rowH * row + 6;
+    svg("text", {x: f.W - 56, y: y + 4}, root, method(m).short);
+    if (!v) return;
+    let d = "", pen = false;
+    v.forEach((q, i) => {
+      if (q == null) { pen = false; return; }
+      d += `${pen ? "L" : "M"}${(f.X(i) - f.step / 2).toFixed(2)} ${f.Y(-q).toFixed(2)}H${(f.X(i) + f.step / 2).toFixed(2)}`;
+      pen = true;
+    });
+    svg("path", {d, "stroke-dasharray": DASH[method(m).line], style: `stroke:${color(m)};stroke-width:2;fill:none`}, root);
+    svg("line", {x1: 46, x2: f.W - 62, y1: y, y2: y, style: "stroke:var(--grid)"}, root);
+    const hit = r.map((x, i) => v[i] != null && x < -v[i] ? `M${f.X(i).toFixed(2)} ${y - 5}V${y + 5}` : "").join("");
+    svg("path", {d: hit, style: `stroke:${color(m)};stroke-width:${clamp(f.step - 2, 2, 6)};fill:none`}, root);
+  });
+  hover(root, r.length, f.index, i => ({x: f.X(i), title: ds[i], rows: [{value: pct(r[i]), label: "return"},
+    ...names.map(m => { const v = varOf(m)?.[i]; return {method: m, value: pct(v == null ? null : -v), label: method(m).label + (v != null && r[i] < -v ? ", breached" : "")}; })]}), 6, H);
+  $("f-sub").textContent = `After the window: ${r.length} trading day${r.length > 1 ? "s" : ""}, ${ds[0]} to ${ds[r.length - 1]}, VaR at ${100 * S.alpha}%`;
+}
+
+// ---------------------------------------------------------------- next-day distributions
+function histogram(r) {
+  const s = Float64Array.from(r).sort(), n = s.length, iqr = s[Math.floor(.75 * n)] - s[Math.floor(.25 * n)];
+  const lo = s[0], span = s[n - 1] - lo, k = clamp(Math.ceil(span / (2 * iqr / Math.cbrt(n) || span / 40)), 10, 400), w = span / k;
+  const h = new Array(k).fill(0);
+  for (const v of s) h[Math.min(k - 1, Math.floor((v - lo) / w))] += 1 / (n * w);
+  return {lo, w, h, sorted: s};
+}
+function drawPanels() {
+  const box = $("panels"), {x, curves, methods: M} = D.day, a = S.alpha;
+  const r = D.series.returns.slice(D.day.end - D.day.window, D.day.end), hist = histogram(r);
+  const actual = D.series.returns[D.day.end], tail = S.view === "tail";
+  const worst = Math.max(...Object.values(M).flatMap(m => [m.var?.[a] ?? 0, m.es?.[a] ?? 0]));
+  const least = Math.min(...Object.values(M).filter(m => m.var).map(m => m.var[a]));
+  const seen = tail ? 0 : actual ?? 0;  // the tail view keeps its zoom and points to an actual return outside it
+  let lo = Math.min(hist.sorted[0], -1.15 * worst, seen), hi = Math.max(hist.sorted[r.length - 1], 1.15 * worst, seen);
+  if (tail) hi = -.8 * least;
+  lo -= .02 * (hi - lo); if (!tail) hi += .02 * (hi - lo);
+  let top = 0;  // one height scale for every panel, so the densities can be compared
+  hist.h.forEach((v, i) => { if (hist.lo + i * hist.w < hi) top = Math.max(top, v); });
+  for (const c of Object.values(curves)) c.pdf.forEach((v, i) => { if (x[i] >= lo && x[i] <= hi) top = Math.max(top, v); });
+
+  box.replaceChildren();
+  for (const {name, label, live} of D.meta.methods) {
+    const m = M[name], p = html("div", box, undefined, "panel"), h = html("h3", p);
+    key(name, h); h.append(label);
+    const nums = html("div", p, undefined, "nums");
+    const root = svg("svg", {height: 168, tabindex: 0, role: "img", "aria-label": `${label}: next-day forecast`}, p);
+    if (m.missing) { nums.textContent = m.missing; svg("line", {x1: 0, x2: "100%", y1: 138, y2: 138, style: "stroke:var(--grid)"}, root); continue; }
+    nums.append("VaR "); html("b", nums, pct(m.var[a]));
+    if (m.es) { nums.append("  ES "); html("b", nums, pct(m.es[a])); }
+    html("br", nums);
+    const q = m.params ?? {}, f2 = v => v.toFixed(v < 10 ? 2 : 0).replace("-", "−");
+    nums.append(name === "gaussian" ? `normal: μ = ${pct(q.mu, 3)}, σ = ${pct(q.sigma)}`
+      : name === "student_t" ? `Student-t: μ = ${pct(q.mu, 3)}, s = ${pct(q.s)}, ν = ${f2(q.nu)}`
+      : name === "historical" ? "the window's returns, equal weights"
+      : name === "hdi_empirical" ? `shortest ${100 * (1 - 2 * a)}% interval; mass below it ${pct(m.level[a])}`
+      : name === "hdi_kde" ? `${100 * (1 - 2 * a)}% region in ${m.region[a].length} piece${m.region[a].length > 1 ? "s" : ""}; mass below it ${pct(m.level[a])}`
+      : name === "kde_quantile" ? `same density as HDI KDE, bandwidth ${pct(q.h)}`
+      : "predicts these quantiles only, no distribution");
+
+    const W = root.clientWidth, base = 138, X = v => (v - lo) / (hi - lo) * W, Y = v => base - v / top * (base - 14);
+    const clip = `clip-${name}`;
+    svg("rect", {x: 0, y: 0, width: W, height: base + 8}, svg("clipPath", {id: clip}, root));
+    const g = svg("g", {"clip-path": `url(#${clip})`}, root);
+    const v = -m.var[a], curve = curves[name];
+    if (live) {
+      for (let pass = 0; pass < (curve ? 1 : 2); pass++) {  // empirical methods: the tail bars again, in colour
+        let d = "";
+        hist.h.forEach((c, i) => {
+          const x0 = hist.lo + i * hist.w, x1 = pass ? Math.min(x0 + hist.w, v) : x0 + hist.w;
+          if (c && x1 > x0) d += `M${X(x0).toFixed(1)} ${base}V${Y(c).toFixed(1)}H${X(x1).toFixed(1)}V${base}Z`;
+        });
+        svg("path", {d, style: pass ? `fill:${color(name)};opacity:.55` : "fill:var(--hist)"}, g);
+      }
+    }
+    if (curve) {
+      const pts = x.map((u, i) => `${X(u).toFixed(1)} ${Y(curve.pdf[i]).toFixed(1)}`), k = x.filter(u => u <= v).length;
+      svg("path", {d: `M${X(x[0])} ${base}L${pts.slice(0, k).join("L")}L${X(v)} ${Y(curve.pdf[k - 1])}V${base}Z`, style: `fill:${color(name)};opacity:.3`}, g);
+      svg("path", {d: "M" + pts.join("L"), style: `fill:none;stroke:${color(name)};stroke-width:2`}, g);
+    }
+    if (m.threshold) svg("line", {x1: 0, x2: W, y1: Y(m.threshold[a]), y2: Y(m.threshold[a]), style: "stroke:var(--ink2);stroke-width:1"}, g);
+    svg("line", {x1: 0, x2: W, y1: base, y2: base, style: "stroke:var(--axis)"}, root);
+    for (const [u, w] of m.region?.[a] ?? []) svg("rect", {x: X(u), y: base + 1, width: Math.max(1, X(w) - X(u)), height: 5, style: `fill:${color(name)}`}, g);
+    if (live) svg("line", {x1: X(v), x2: X(v), y1: 14, y2: base, style: `stroke:${color(name)};stroke-width:2`}, g);
+    else for (const b of D.meta.alphas) {
+      const u = X(-m.var[b]), sel = b === a, yt = 26 + 16 * D.meta.alphas.indexOf(b);
+      svg("line", {x1: u, x2: u, y1: yt - 12, y2: base, style: `stroke:${color(name)};stroke-width:${sel ? 2.5 : 1.5};opacity:${sel ? 1 : .55}`}, g);
+      const flip = u > W - 36;
+      svg("text", {x: flip ? u - 5 : u + 5, y: yt - 2, "text-anchor": flip ? "end" : "start", class: sel ? "strong" : ""}, g, `${100 * b}%`);
+    }
+    if (m.es) svg("path", {d: `M${X(-m.es[a])} ${base - 1}l-5 -8h10Z`, style: `fill:${color(name)};stroke:var(--surface);stroke-width:1.5`}, g);
+    if (actual != null) {
+      const u = X(actual);
+      if (u >= 0 && u <= W) svg("path", {d: `M${u} ${base + 7}V${base - 22}`, style: "stroke:var(--ink);stroke-width:2"}, root);
+      else if (u < 0) svg("text", {x: 2, y: base - 26, class: "strong"}, root, `← actual ${pct(actual)}`);
+    }
+    const ts = ticks(lo, hi, Math.max(2, W / 62));
+    for (const t of ts) {
+      svg("line", {x1: X(t), x2: X(t), y1: base, y2: base + 9, style: "stroke:var(--axis)"}, root);
+      if (X(t) > 14 && X(t) < W - 14) svg("text", {x: X(t), y: base + 22, "text-anchor": "middle"}, root, tickLabel(t, ts[1] - ts[0]));
+    }
+    const below = u => { let c = 0; while (c < r.length && hist.sorted[c] < u) c++; return c / r.length; };
+    if (live) hover(root, 241, px => px / W * 240, i => {
+      const u = lo + i / 240 * (hi - lo), j = clamp(Math.round((u - x[0]) / (x[1] - x[0])), 0, x.length - 1);
+      const in_ = u >= x[0] && u <= x[x.length - 1], bin = Math.floor((u - hist.lo) / hist.w);
+      return {x: X(u), title: "Return " + pct(u), rows: curve
+        ? [{method: name, value: in_ ? pct(curve.cdf[j]) : "–", label: "probability of a lower return"},
+           {method: name, value: in_ ? pct(curve.pdf[j] / 100) : "–", label: "probability per point of return"}]
+        : [{method: name, value: pct(below(u)), label: "of the window's returns are lower"},
+           {method: name, value: pct((hist.h[bin] ?? 0) / 100), label: "per point of return, in this bar"}]};
+    }, 10, base);
+  }
+  const date = D.series.dates[D.day.end];
+  $("d-title").textContent = date ? `Forecast for the next day, ${date}` : "Forecast for the trading day after the data ends";
+  const few = a * S.window;
+  $("d-sub").textContent = (actual == null ? "" : `Short thick tick across the axis: the actual return, ${pct(actual)}. `) +
+    "Grey bars: the returns in the window. Vertical line: minus the VaR. Triangle: minus the ES, the mean of the shaded tail. " +
+    "Band under an HDI axis: the highest-density region; thin horizontal line: its density threshold. All panels share one height scale. " +
+    "The CNNs do not use this window: they come from the backtest, trained on their own history." +
+    (few < 10 ? ` Only about ${few.toFixed(few < 3 ? 1 : 0)} of the ${S.window} returns are expected below the ${100 * a}% level, so the estimates are very uncertain.` : "");
+}
+
+// ---------------------------------------------------------------- table
+function drawTable() {
+  const t = $("table"), a = S.alpha, n = D.path?.days ?? 0, actual = D.series.returns[S.end], after = D.series.returns.slice(S.end, S.end + n);
+  t.replaceChildren();
+  const head = html("thead", t), h1 = html("tr", head), h2 = html("tr", head), body = html("tbody", t);
+  for (const [text, span] of [["", 1], ["Next day", 5], [n ? `The ${n} days after the window` : "After the window", 4]]) {
+    const c = html("th", h1, text); if (span > 1) c.colSpan = span;
+  }
+  for (const c of ["Method", "VaR", "ES", "Own mass below −VaR", "Actual return", "Breached?", "Days forecast", "Breaches", "Expected", "Breach rate"]) html("th", h2, c).scope = "col";
+  for (const {name, label} of D.meta.methods) {
+    const m = D.day.methods[name], tr = html("tr", body), first = html("td", tr), v = varOf(name) ?? [];
+    key(name, first); first.append(" " + label);
+    const q = m.var?.[a], days = v.filter(u => u != null).length, hits = after.filter((u, i) => v[i] != null && u < -v[i]).length;
+    const past = D.series.returns.slice(D.day.end - D.day.window, D.day.end);
+    const mass = name.startsWith("qcnn") ? null : name === "historical" ? past.filter(u => u < -q).length / past.length : m.level ? m.level[a] : a;
+    for (const c of [pct(q), pct(m.es?.[a]), pct(mass), pct(actual), q == null || actual == null ? "–" : actual < -q ? "yes" : "no",
+                     days || "–", days ? hits : "–", days ? (a * days).toFixed(1) : "–", days ? pct(hits / days, 1) : "–"]) html("td", tr, String(c));
+  }
+  $("t-sub").textContent = `Level α = ${100 * a}%. Expected breaches are α times the days forecast; over a short period the count varies a lot around that, and breaches cluster, so this is an illustration. The test of each method is the full backtest in the report.`;
+}
+
+// ---------------------------------------------------------------- state and loading
+async function get(url) {
+  const res = await fetch(url), body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  return body;
+}
+function fail(e) { $("error").style.display = e ? "block" : "none"; $("error").textContent = e ? `Could not update the page: ${e.message}. Is the explorer still running in the terminal?` : ""; }
+// One request of each kind at a time. While it runs only the newest wish is kept, so dragging cannot pile up work.
+function latest(load) {
+  let busy = false, wish = null;
+  return async url => {
+    wish = url;
+    if (busy) return;
+    busy = true;
+    while (wish) { const u = wish; wish = null; try { await load(u); fail(null); } catch (e) { fail(e); } }
+    busy = false;
+  };
+}
+const current = d => d && d.symbol === S.symbol && d.end === S.end && d.window === S.window;
+const loadDay = latest(async u => { D.day = await get(u); drawNext(); });
+const loadPath = latest(async u => {
+  const p = await get(u);
+  if (current(p) && u.endsWith(`days=${S.days}`)) { D.path = p; draw(); }
+});
+function drawNext() {
+  if (D.day?.symbol !== S.symbol) return;
+  drawPanels(); drawTable();
+  $("panels").classList.toggle("stale", !current(D.day));
+}
+function draw() {
+  if (!current(D.path) || D.path.days !== Math.min(S.days, D.series.returns.length - S.end)) D.path = null;
+  const dom = yDomain();
+  drawOverview(); drawLeft(dom); drawRight(dom);
+  if (D.day) drawNext();
+}
+let timer;
+function set(change, dragging = false) {
+  Object.assign(S, change);
+  const n = D.series.returns.length;
+  S.window = clamp(Math.round(S.window) || D.meta.default_window, D.meta.min_window, Math.min(D.meta.max_window, n));
+  S.end = clamp(S.end, S.window, n);
+  controls(); draw();
+  const q = `symbol=${encodeURIComponent(S.symbol)}&end=${S.end}&window=${S.window}`;
+  if (!current(D.day)) loadDay(`/api/day?${q}`);
+  clearTimeout(timer);
+  if (!dragging) {
+    history.replaceState(null, "", "#" + new URLSearchParams({symbol: S.symbol, last: D.series.dates[S.end - 1], window: S.window, alpha: S.alpha, days: S.days, view: S.view, methods: [...S.on].join()}));
+    if (!D.path) timer = setTimeout(loadPath, 120, `/api/path?${q}&days=${S.days}`);
+  }
+}
+const lastBy = date => { const i = D.series.dates.findIndex(d => d > date); return i < 0 ? D.series.dates.length : i; };
+async function pick(symbol, last) {
+  try {
+    const series = await get(`/api/series?symbol=${encodeURIComponent(symbol)}`);
+    D.series = series; D.day = D.path = null; S.symbol = symbol;
+    set({end: lastBy(last)});
+  } catch (e) { fail(e); }
+}
+function controls() {
+  $("symbol").value = S.symbol; $("window").value = S.window; $("days").value = S.days;
+  const ds = D.series.dates;
+  $("date").min = ds[S.window - 1]; $("date").max = ds[ds.length - 1]; $("date").value = ds[S.end - 1];
+  $("prev").disabled = S.end <= S.window; $("next").disabled = S.end >= ds.length;
+  for (const [id, v] of [["presets", S.window], ["alpha", S.alpha], ["view", S.view]])
+    for (const b of $(id).children) b.setAttribute("aria-pressed", b.dataset.v === String(v));
+  for (const b of $("chips").children) b.setAttribute("aria-pressed", S.on.has(b.dataset.v));
+}
+function segment(id, items, act) {
+  for (const [v, text] of items) { const b = html("button", $(id), text); b.dataset.v = v; b.onclick = () => act(v); }
+}
+async function start() {
+  D.meta = await get("/api/meta");
+  const vars = k => D.meta.methods.map(m => `--m-${m.name}:${m[k]};`).join("");
+  html("style", document.head, `:root{${vars("color")}} @media (prefers-color-scheme: dark){:root{${vars("dark")}}}`);
+  for (const s of D.meta.symbols) html("option", $("symbol"), s).value = s;
+  Object.assign($("window"), {min: D.meta.min_window, max: D.meta.max_window});
+  segment("presets", [[250, "250"], [500, "500"], [1000, "1000"], [2000, "2000"]], v => set({window: v}));
+  segment("alpha", D.meta.alphas.map(a => [a, `${100 * a}%`]), v => set({alpha: v}));
+  segment("view", [["all", "Whole distribution"], ["tail", "Lower tail"]], v => set({view: v}));
+  for (const m of D.meta.methods) {
+    const b = html("button", $("chips")); b.dataset.v = m.name; key(m.name, b); b.append(m.label);
+    b.onclick = () => { S.on.has(m.name) ? S.on.delete(m.name) : S.on.add(m.name); set({}); };
+  }
+  $("symbol").onchange = e => pick(e.target.value, D.series.dates[S.end - 1]);
+  $("date").onchange = e => { if (e.target.value) set({end: lastBy(e.target.value)}); };
+  $("prev").onclick = () => set({end: S.end - 1});
+  $("next").onclick = () => set({end: S.end + 1});
+  $("jump").onchange = e => { if (e.target.value) set({end: lastBy(e.target.value)}); e.target.value = ""; };
+  $("window").onchange = e => set({window: +e.target.value});
+  $("days").onchange = e => { D.path = null; set({days: +e.target.value}); };
+  brush();
+  let w = innerWidth;
+  addEventListener("resize", () => { if (innerWidth !== w) { w = innerWidth; if (D.series) draw(); } });
+
+  const h = new URLSearchParams(location.hash.slice(1)), names = D.meta.methods.map(m => m.name);
+  if (D.meta.alphas.includes(+h.get("alpha"))) S.alpha = +h.get("alpha");
+  if ([21, 63, 250, 1000].includes(+h.get("days"))) S.days = +h.get("days");
+  if (h.get("view") === "tail") S.view = "tail";
+  if (+h.get("window")) S.window = +h.get("window"); else S.window = D.meta.default_window;
+  if (h.has("methods")) S.on = new Set(h.get("methods").split(",").filter(m => names.includes(m)));
+  const first = D.meta.symbols.includes("KO") ? "KO" : D.meta.symbols[0];
+  await pick(D.meta.symbols.includes(h.get("symbol")) ? h.get("symbol") : first, h.get("last") || "2008-09-12");
+}
+start().catch(fail);
+</script>
+</body>
+</html>

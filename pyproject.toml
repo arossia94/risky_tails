@@ -12,3 +12,6 @@ report = ["pypandoc-binary", "nbconvert", "nbformat"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"tailrisk.explorer" = ["page.html"]
