@@ -62,7 +62,7 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
   true probability rises above $\alpha$ in turbulent periods and falls below it in calm ones.
 - **What the tests split.** A wrong *level* (the conditional probability differs from $\alpha$ on average) is what
   Kupiec detects; a wrong *timing* ($\alpha$ on average but varying with the past) is what Christoffersen detects.
-- **Varying levels (the HDI implied-level test, below).** Now $P(I_t = 1 | F_{t-1}) = p_t$, where $p_t$ is
+- **Varying levels (important for the HDI implied-level test).** Now $P(I_t = 1 | F_{t-1}) = p_t$, where $p_t$ is
   computed from the past. The expectation step leaves $E[ 1_A p_n^{i_n} (1 - p_n)^{1 - i_n} ]$, and $p_n$ is a
   random variable that depends on the past, *including* $I_1, ..., I_{n-1}$, so it does not come out as a
   constant and the joint law does not factorize. Only if the $p_t$ were fixed numbers would the $I_t$ be
@@ -71,6 +71,19 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
   $N(0, 1)$ by the martingale central limit theorem (when that variance grows without bound). The exact
   Poisson-binomial p-value treats the realised $p_t$ as fixed: it is a close approximation, not an exact
   result.
+
+  Why $M_n$ has these properties? Write $D_t = I_t - p_t$ for the term added on day $t$.
+  - *Martingale with mean 0.* $p_t$ is known given $F_{t-1}$, so $E[D_t | F_{t-1}] = P(I_t = 1 | F_{t-1}) - p_t = 0$.
+    The earlier terms are also known, so $E[M_n | F_{n-1}] = M_{n-1} + E[D_n | F_{n-1}] = M_{n-1}$, which is the
+    definition of a martingale. Taking expectations, $E[M_n] = E[M_{n-1}] = ... = 0$.
+  - *Predictable variance.* Given $F_{t-1}$, $I_t$ is $\text{Bernoulli}(p_t)$, so $E[D_t^2 | F_{t-1}] = p_t (1 - p_t)$. The
+    predictable variance is the sum of these conditional variances. It is called predictable because each term is
+    known the day before. It is itself random, since the $p_t$ are.
+  - *Link to the ordinary variance.* For $s < t$, $E[D_s D_t] = E[ D_s E[D_t | F_{t-1}] ] = 0$, because $D_s$ is known
+    given $F_{t-1}$. The cross terms vanish, so $\text{Var}(M_n) = E[ \sum_t p_t (1 - p_t) ]$: the predictable variance
+    is 
+    
+**ANR: Reviewed up to here (20-12-2026, 12:06 CET)**
 
 ## Kupiec proportion of failures (unconditional coverage)
 - Null: $I_t \sim\text{ i.i.d. Bernoulli}(\alpha)$. With $x$ violations in $n$ days, the likelihood ratio is
