@@ -129,7 +129,6 @@ purpose: computing them on arrays gave 1-ulp differences in ES in 4 of 60,000 va
 `np.float64 ** 2` goes through the C `pow` while an array `** 2` is a multiplication, and MSVC's
 `pow(x, 2)` is not always correctly rounded. Golden: passed.
 
-**ANR: checked up to here, 17-12-26, 9:37
 
 ### 2. `hdi_kde`: blocks of 16 windows instead of 256 (`methods/hdi.py`)
 
@@ -152,7 +151,7 @@ the cache size; 16 to 32 should suit any recent CPU. Golden: passed.
 
 ### 3. `hdi_kde`: evaluate the even kernel once per offset (`methods/hdi.py`, `kde_grid`)
 
-**Change.** The sampled Gaussian kernel on the circular FFT offsets `0..g, -(g-1)..-1` is computed
+**Change.** The sampled Gaussian kernel on the circular FFT offsets `-(g-1),...,-1,0,1,...,g` is computed
 on `0..g` and mirrored, instead of evaluating `exp` on all `2g` offsets.
 
 | symbol | before | after | speedup |
@@ -227,7 +226,7 @@ is the same op sequence per tensor, and torch's CPU
 foreach kernels apply the same per-tensor kernels, so the weights are bit-identical: checked on a
 1000-day fit (state dict, epochs run and 250 forecasts) and by the full golden run (48 fits).
 The gain is small because the step was 9% of a fit; convolution forward and backward, which this
-does not touch, are about 60%. Golden: passed (`TAILRISK_GOLDEN_FULL=1`).
+does not touch, are about 60%. Golden: passed.
 
 **Size of the gain, measured three ways.** (a) The step alone, on the real network with one thread,
 in 20 interleaved blocks of 500 steps: 1149 us per step by default, 618 us with foreach, a saving of
@@ -250,7 +249,7 @@ written by the calling process in the serial order. New test
 **Why the results cannot change.** A forecast is a pure function of (model, series, cfg, symbol):
 the random streams come from (seed, symbol, refit index), the CNN pins torch to one thread inside
 `fit`/`predict`, and no method keeps state between calls. A worker computes exactly what the serial
-loop would. Checked: every golden file reproduced bit for bit from 6 workers (all 7 methods).
+loop would. What is being parallelized is each pair `(symbol,method)`, thus what it's executed to obtain each individual result is still being computed serially. Checked: every golden file reproduced bit for bit from 6 workers (all 7 methods).
 
 **Timings** (golden configuration, one run each, serial then parallel in the same 11 minutes):
 
@@ -277,8 +276,10 @@ longest task, slowed by the shared load: that is why the deterministic group, do
 `student_t` tasks, gains almost nothing.
 
 **Use in `tailrisk.run`.** At the time of this entry `run.run` called `run_many` once per (symbol, method)
-to time each, so it always ran serially. Proposal 1 below changed that: since commit `d7cc63d`,
-`python -m tailrisk.run --n-jobs N` computes the forecasts in worker processes.
+to time each, so it always ran serially. Since commit `d7cc63d`, `python -m tailrisk.run --n-jobs N`
+computes the forecasts in worker processes. Estimated full-universe `qcnn` run on this laptop: about
+2.5 h serial (20 symbols at up to ~7.6 min) against roughly half that with 6 workers, given the 2x
+throughput limit measured above (estimate, not measured).
 
 **Machine-state caveat.** During these runs the machine was slower than an hour earlier (other
 programs were using 18-24% of the CPU, and a single `qcnn_w1000` benchmark run took 41% longer than
@@ -309,10 +310,14 @@ cross-checks entries 1-6 with an interleaved A/B measurement.
   cannot be truncated without changing the sums). Further gains would need fusing those passes
   into one loop per window (Numba, see proposals).
 - **CNN validation and prediction on the receptive field only** (64 inputs instead of 128). The
-  last output depends only on the last 64 inputs, so this is mathematically identical, but oneDNN
+  last output depends only on the last 64 inputs, so this is mathematically identical, but one DNN
   may pick a different kernel for a different shape, so it is not guaranteed bit-identical. The
   gain is small (validation is roughly 6% of a fit, estimated from the profile's call counts and
-  sizes; `predict` is 2.5%). Not tried.
+  sizes; `predict` is 2.5%; halving the input would save at most about half of each, so about 4% in
+  total). Not tried. The speed matters mostly for the backtest, which packs decades of refits and
+  daily forecasts into one run. In live use there would be one fit of several seconds about once a
+  year per symbol (refits are every 250 days), plus 0.7 ms per day, so a 4% gain would be irrelevant. That is true of most of
+  the speedups in this log, not just this one.
 - **Thread-level parallelism inside `KDEHDI.forecast_windows`** (blocks in a thread pool; numpy
   releases the GIL). Would be bit-identical, but it duplicates what entry 7 does across symbols,
   adds code to a method, and fights the same power limits. Not tried.
@@ -321,13 +326,7 @@ cross-checks entries 1-6 with an interleaved A/B measurement.
 
 **Interface or shared files (coordinator):**
 
-1. **`run.py`: one `run_many` call with `n_jobs`.** *Applied in `d7cc63d` (`--n-jobs` flag).* Call
-   `run_many(models, returns, cfg, out_dir, n_jobs=args.n_jobs)` once with all symbols and methods
-   (plus a `--n-jobs` flag), and take per-task timings from the workers, for example by timing
-   inside a small wrapper around `forecast`. Estimated full-universe `qcnn` run on this laptop:
-   about 2.5 h serial (20 symbols at up to ~7.6 min) against roughly half that with 6 workers,
-   given the 2x throughput limit measured above (estimate, not measured).
-2. **Engine: predict once per refit block when `predict` ignores `recent`** (Student-t; also
+1. **Engine: predict once per refit block when `predict` ignores `recent`** (Student-t; also
    any model whose forecast is fixed between refits). For example, a class attribute
    `predict_uses_recent = False` in `engine/base.py`, and the engine repeats the row for the
    block. `student_t` would make 2163 `predict` calls on KO instead of 10814: estimated 3.4 to
@@ -335,22 +334,22 @@ cross-checks entries 1-6 with an interleaved A/B measurement.
 
 **Numerics-preserving, but a policy choice (author):**
 
-3. **NaN fill off during CNN fits** (above): bit-identical, 4% faster, at the cost of torch's
+2. **NaN fill off during CNN fits** (above): bit-identical, 4% faster, at the cost of torch's
    uninitialized-memory safety net.
 
 **Modelling changes (would change the golden results; not optimizations):**
 
-4. CNN: mixed precision or bfloat16, a larger batch, a different optimizer or learning-rate schedule,
+3. CNN: mixed precision or bfloat16, a larger batch, a different optimizer or learning-rate schedule,
    GPU training as the reference, or `torch.compile` (fused kernels change float32 rounding).
-5. CNN: warm-starting each refit from the previous network (fewer epochs). This would also make a
-   fit depend on the previous one.
-6. Student-t: warm-starting L-BFGS-B from the previous fit (fewer iterations). The spec requires
+4. CNN: warm-starting each refit from the previous network (fewer epochs). This would also make a
+   fit depend on the previous one. And it'd impact only the every-250-days refit.
+5. Student-t: warm-starting L-BFGS-B from the previous fit (fewer iterations). The spec requires
    that a fit never depends on an earlier one.
-7. KDE: a coarser grid (`grid_size` 1024), a different bandwidth or an analytic FFT of the kernel.
+6. KDE: a coarser grid (`grid_size` 1024), a different bandwidth or an analytic FFT of the kernel.
 
 **New dependency (approval needed):**
 
-8. **Numba** for `hdi_kde`'s per-window passes (`_mass_curve` and the tail sums) and the
+7. **Numba** for `hdi_kde`'s per-window passes (`_mass_curve` and the tail sums) and the
    Student-t likelihood. Fusing the half-dozen array passes into one loop per window would cut the
    memory traffic that dominates now. The gain is not measured. Bit-identity is not automatic:
    numpy's pairwise summation and cumsum order would have to be reproduced exactly, or the golden
@@ -397,7 +396,7 @@ laptop, about 2x is the ceiling for 6 processes because of the clock drop under 
 **Full-period estimates** (not measured): the deterministic rows above are already full-period.
 For the CNNs, a 4-5% gain on the reduced configuration means `qcnn` on KO goes from about 7.6 to
 7.3 minutes. A full-universe CNN run would take roughly half the time with `n_jobs=6`, which `run.py`
-passes through since proposal 1 was applied.
+passes through since commit `d7cc63d` (entry 7).
 
 **Golden status.** After every entry: `tests/test_golden.py` bit-identical (deterministic methods on
 the full golden configuration; after entry 6 also `TAILRISK_GOLDEN_FULL=1`, all 48 CNN fits) and the
