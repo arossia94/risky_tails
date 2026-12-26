@@ -81,21 +81,44 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
     known the day before. It is itself random, since the $p_t$ are.
   - *Link to the ordinary variance.* For $s < t$, $E[D_s D_t] = E[ D_s E[D_t | F_{t-1}] ] = 0$, because $D_s$ is known
     given $F_{t-1}$. The cross terms vanish, so $\text{Var}(M_n) = E[ \sum_t p_t (1 - p_t) ]$: the predictable variance
-    is 
+    is an unbiased estimate of $\text{Var}(M_n)$.
     
 **ANR: Reviewed up to here (20-12-2026, 12:06 CET)**
 
 ## Kupiec proportion of failures (unconditional coverage)
-- Null: $I_t \sim\text{ i.i.d. Bernoulli}(\alpha)$. With $x$ violations in $n$ days, the likelihood ratio is
-  $\text{LR}_{\text{uc}} = -2 [ \ell(\alpha) - \ell(x/n) ]$, $\ell(p) = x \ln p + (n-x) \ln(1-p)$, asymptotically $\chi^2(1)$.
-- It only looks at the count, not the timing. Two methods can have identical counts, one with isolated
-  violations and the other with a crisis cluster.
-- It assumes independent violations, so clustering alone makes it reject. See "Intervals for the violation
-  rate when violations are dependent" for what it does and does not test.
+- **Goal.** Check whether the violation rate is the nominal one: are $x$ violations in $n$ days compatible with
+  a probability $\alpha$ per day? It only looks at the count, not the timing. Two methods can have identical
+  counts, one with isolated violations and the other with a crisis cluster.
+- **Assumption.** It takes the violations as independent, so clustering alone can make it reject, even if the
+  long-run rate is $\alpha$. See "Intervals for the violation rate when violations are dependent" for details.
+- **Statistic.** The null is $I_t \sim \text{i.i.d. Bernoulli}(\alpha)$; the alternative is
+  $I_t \sim \text{i.i.d. Bernoulli}(p)$ with $p$ free. Under $\text{Bernoulli}(p)$, the observed sequence has probability
+  $\prod_t p^{I_t} (1-p)^{1-I_t} = p^x (1-p)^{n-x}$. Its logarithm, as a function of $p$, is the log-likelihood:
+
+  $$\ell(p) = x \ln p + (n-x) \ln(1-p)$$
+
+  - $\ell(\alpha)$ is its value at the nominal rate, i.e. how well the null explains the data.
+  - $\ell(x/n)$ is its value at the observed rate. This is the maximum of $\ell$, since
+    $\ell'(p) = x/p - (n-x)/(1-p)$ vanishes at $p = x/n$.
+
+  The likelihood ratio statistic compares the two:
+
+  $$\text{LR}_{\text{uc}} = -2 [ \ell(\alpha) - \ell(x/n) ]$$
+
+  It has an absolute minimum of 0 at $x/n = \alpha$.
+  Under the null it is asymptotically $\chi^2(1)$, with one degree of freedom for the one free parameter $p$.
+- **Decision rule.** The p-value is the probability, under the null, of a statistic at least as large as the
+  observed one: $P(\chi^2(1) \ge \text{LR}_{\text{uc}})$. A *5% test* rejects when the p-value is below 5%, i.e. when
+  $\text{LR}_{\text{uc}} > 3.84$, the 95% quantile of $\chi^2(1)$. This 5% is the significance level: the probability of
+  rejecting a correct forecast (type I error). It is a convention, unrelated to the VaR level $\alpha$, and the
+  same 5% applies whether $\alpha$ is 1%, 2.5% or 5%.
 - Zero or all violations are handled with the convention $0 \ln 0 = 0$ (no NaN). Example: $x = 0$ gives
   $\text{LR} = -2 n \ln(1-\alpha)$.
-- **Power at 1% with about 9,000 days.** Expected violations are 90, with standard deviation about 9.5.
-  Exact power of the 5% test against true violation rates:
+- **Power of a 5% test at $\alpha=$ 1% with about 9,000 days.** Power is the probability that the test rejects when the true rate is
+  some $p \neq \alpha$, i.e. that it catches a wrong method (1 minus the type II error probability). Expected
+  violations are 90, with standard deviation about 9.5. The 5% test rejects when $\text{LR}_{\text{uc}} > 3.84$, which for
+  $n = 9000$ means $x \le 72$ or $x \ge 110$. The power is the probability that $x \sim \text{Binomial}(n, p)$ falls in
+  that region:
 
   | true rate | 0.75% | 0.85% | 1.2% | 1.3% | 1.5% | 2% |
   |---|---|---|---|---|---|---|
