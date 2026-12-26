@@ -190,21 +190,24 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
   part can be diluted by the other: with $\text{LR}_ {\text{uc}} = 5$ and $\text{LR}_ {\text{ind}} = 0$, Kupiec rejects but the
   joint test does not. So read it together with the two separate tests, which also say which part fails.
 
-  **ANR: Reviewed up to here (26-12-2026, 22:21 CET)**
 
 ## Intervals for the violation rate when violations are dependent
 The tables give two 95% intervals for the violation rate: the Wilson interval (`rate_ci_low`, `rate_ci_high`)
 and a block-bootstrap interval (`rate_bb_low`, `rate_bb_high`). They answer different questions, and on
-this data they differ by a factor of several. This section explains why.
+this data they differ by a factor of several.
 
-### What the Wilson interval assumes
-The Wilson interval inverts the binomial score test: it assumes the count $V = \sum_t I_t$ is $\text{Binomial}(n, p)$,
-so that $\text{Var}(V / n) = p (1 - p) / n$. In general
+### When the count is binomial, and when it is not
+Kupiec and the Wilson interval both assume that the count $V = \sum_t I_t$ is $\text{Binomial}(n, p)$, so that
+$\text{Var}(V / n) = p (1 - p) / n$. In general
 
 $$\text{Var}(V) = \sum_t \text{Var}(I_t) + 2 \sum_{s < t} \text{Cov}(I_s, I_t),$$
 
-and for a stationary sequence with autocorrelations $\rho_k$, $\text{Var}(V) / n \to p (1 - p) (1 + 2 \sum_k \rho_k)$,
-the long-run variance. Positive correlations inflate it, and the binomial variance is then too small.
+and for a stationary sequence with summable autocorrelations $\rho_k$ and large $n$,
+
+$$\text{Var}(V / n) \approx \frac{p (1 - p)}{n} \left( 1 + 2 \sum_{k \ge 1} \rho_k \right)$$
+
+This is the binomial variance times an inflation factor. Positive correlations make the factor larger than 1, and
+the binomial variance is then too small.
 
 When is the binomial right? Under the null of a correct conditional $\alpha$-quantile, the violations of one
 symbol are i.i.d. $\text{Bernoulli}(\alpha)$ (see the Setup section). So per symbol, Wilson and Kupiec are valid
@@ -228,7 +231,30 @@ So there are two questions:
 - **(B) Is its long-run violation rate $\alpha$, whatever the timing?** This needs an interval that allows
   for dependence. For pooled rows only this kind of interval is valid.
 
-The Wilson columns answer (A); the bootstrap columns answer (B).
+The Wilson columns answer (A); the bootstrap columns answer (B). The next two sections explain how each is computed.
+
+### The Wilson interval
+- **Idea.** We want to find all the values of the rate $p$ that are not rejected by the data. This data gives us an
+  estimator, the observed rate $\hat p = V / n$, which is approximately normal with mean $p$ and variance
+  $p (1 - p) / n$ under the assumption that $V \sim \text{Binomial}(n, p)$ with large $n$. The interval is the set of
+  all $p$ within $z$ standard deviations of $\hat p$, where $z = 1.96$ for 95%:
+
+  $$|\hat p - p| \le z \sqrt{\frac{p (1 - p)}{n}}$$
+
+  This is called inverting a test (here the binomial score test): $\alpha$ is inside the interval exactly when
+  the 5% score test of $p = \alpha$ does not reject. Kupiec tests the same null with another statistic, so the two
+  almost always agree.
+- **Computation.** Squaring both sides gives a quadratic inequality in $p$. Its two roots are the ends of the
+  interval:
+
+  $$\frac{1}{1 + z^2 / n} \left( \hat p + \frac{z^2}{2 n} \pm z \sqrt{\frac{\hat p (1 - \hat p)}{n} + \frac{z^2}{4 n^2}} \right)$$
+
+- **Why not the simpler** $\hat p \pm z \sqrt{\hat p (1 - \hat p) / n}$? That one puts the estimate $\hat p$ in the variance
+  instead of the candidate $p$. For large $n$ the two agree, but with few violations it is unreliable: with
+  $V = 0$ it has zero width, while Wilson gives $[0, z^2 / (n + z^2)]$.
+- **Example.** IBM, historical simulation, $\alpha$ = 1%: $V = 148$ and $n = 10813$, so $\hat p$ = 1.37% and the interval is
+  [1.17%, 1.61%]. It excludes 1%, in agreement with Kupiec (p-value 0.0003). The block-bootstrap interval,
+  explained next, is wider: [1.05%, 1.73%].
 
 ### The block bootstrap
 For each date $t$, let $x_t$ be the number of violations that day and $n_t$ the number of forecasts
@@ -243,17 +269,85 @@ $\sum_t x_t / \sum_t n_t$.
   Dependence beyond the block length is lost, which makes the interval too narrow.
 - With $b = 1$, only the cross-sectional dependence is kept. Comparing intervals with $b = 1$ and the full
   block length separates the two effects.
-- **Block length.** $b$ is chosen automatically for each row by the rule of Politis and White (2004), with
-  the correction of Patton, Politis and White (2009). The rule minimises the mean squared error of the
-  bootstrap variance:
-
-  $$b = \left( \frac{2 G^2}{D} \right)^{1/3} n^{1/3}, \qquad G = \sum_k \lambda(k/M) |k| R(k), \qquad D = \frac{4}{3} \left( \sum_k \lambda(k/M) R(k) \right)^2$$
-
-  Here $R$ is the sample autocovariance of the linearised series $x_t - \text{rate} \cdot n_t$, and $\lambda$ a flat-top
-  kernel with a data-driven bandwidth $M$. $G$ grows when the autocovariances decay slowly, and the sum in $D$
-  is the long-run variance. The chosen length is in the `bb_block` column. It is capped at
-  $\min(3 \sqrt{T}, T / 3)$.
+- **Block length.** $b$ is chosen automatically for each row, as explained in the next section. It is in the
+  `bb_block` column.
 - The bootstrap is seeded (seed 0), so the tables are reproducible.
+
+### Choosing the block length
+The rule is that of Politis and White (2004), with the correction of Patton, Politis and White (2009).
+
+**Notation.**
+- $T$ is the number of days.
+- $z_t = x_t - p n_t$ is the number of violations on day $t$ minus the number expected from the long-run rate $p$. It has
+  mean 0. In practice $p$ is replaced by the observed rate.
+- $R(k) = \text{Cov}(z_t, z_{t+k}) = E[z_t z_{t+k}]$ is the *autocovariance at lag $k$*: how much the violations of one day vary
+  together with those $k$ days later. It is assumed to be the same for every $t$ (stationarity), and $R(-k) = R(k)$.
+- For a single symbol $z_t = I_t - p$, so $R(0) = p (1 - p)$ is the variance of $I_t$, and for $k \ge 1$
+  $R(k) = P(I_t = 1, I_{t+k} = 1) - p^2$: how much more often two days at distance $k$ are both violations than if they were
+  independent. Dividing by the variance gives the autocorrelation used above, $\rho_k = R(k) / R(0)$.
+
+
+  **ANR: Reviewed up to here (26-12-2026, 23:38 CET)**
+
+**What is being estimated.** The width of the interval depends on the *long-run variance*
+
+$$S = \sum_{k=-\infty}^{\infty} R(k),$$
+
+the limit of $T \cdot \text{Var}(\bar z)$, where $\bar z$ is the mean of $z_t$. For a single symbol, $S = p (1 - p) (1 + 2 \sum_{k \ge 1} \rho_k)$,
+the expression found above. The bootstrap estimates $S$ implicitly, and $b$ controls two errors:
+
+- **Bias: $-G / b$, with $G = \sum_k |k| R(k)$.** Two days at distance $k$ fall in the same block only a fraction
+  $1 - |k| / b$ of the time. Otherwise their covariance is lost. On average the bootstrap therefore gives
+  $\sum_k (1 - |k| / b) R(k) = S - G / b$. So $G$ measures how much covariance is lost at the block edges: each
+  covariance counts in proportion to its distance. It is large when the dependence reaches far.
+- **Variance: $D b / T$, with $D = \frac{4}{3} S^2$.** Longer blocks mean fewer of them (about $T / b$), so the estimate
+  of $S$ is noisier. $D$ is the size of that noise. With separate blocks the factor would be 2, as for the
+  variance of a normal sample; blocks that may start on any day overlap, which reduces it to 4/3.
+
+The mean squared error is the squared bias plus the variance, $G^2 / b^2 + D b / T$. Setting its derivative to zero
+gives
+
+$$b = \left( \frac{2 G^2}{D} \right)^{1/3} T^{1/3} = \left( \frac{3}{2} \left( \frac{G}{S} \right)^2 T \right)^{1/3}$$
+
+The second form is easier to read. $G / S$ is the average distance $|k|$ weighted by $R(k)$, i.e. the typical reach
+of the dependence in days, and $b$ grows as its power 2/3. Example: IBM, historical simulation, $\alpha$ = 1%, has $b$ = 58 with
+$T$ = 10813, which corresponds to $G / S \approx 3.5$ days. The block is much longer than the typical reach because the bias
+only falls as $1 / b$.
+
+**Estimating $G$ and $S$: the kernel $\lambda$.** The true $R(k)$ is unknown. It is estimated from the data by the sample
+autocovariance, for $k \ge 0$,
+
+$$\hat R(k) = \frac{1}{T} \sum_{t=1}^{T-k} z_t z_{t+k}, \qquad \hat R(-k) = \hat R(k)$$
+
+These estimates cannot simply be summed over all lags: each carries noise of similar size, and at long lags there is
+nothing else. So each lag gets a weight $\lambda(k / M)$. The function $\lambda$ is called the *kernel*, and $M$, the lag at which
+the weights reach zero, the *bandwidth*:
+
+$$\hat G = \sum_{|k| \le M} \lambda(k / M) |k| \hat R(k), \qquad \hat S = \sum_{|k| \le M} \lambda(k / M) \hat R(k), \qquad \hat D = \frac{4}{3} \hat S^2$$
+
+- **What $\lambda$ needs.** It must be symmetric, because $R$ is; bounded, with $\lambda(0) = 1$; and zero beyond 1, to cut off
+  the noise. The rule also asks for a *flat top*: $\lambda = 1$ on a whole interval around 0.
+- **Why the flat top.** A kernel that decreases from the start, such as the triangle $1 - |t|$, shrinks the short
+  lags, where the signal is. That adds a bias even when the dependence is short. With a flat top, those lags
+  enter at full weight, and the only bias comes from the lags beyond the flat part.
+- **The one used here** is the trapezoid: $\lambda(t) = 1$ for $|t| \le 1/2$, $2 (1 - |t|)$ for $1/2 < |t| \le 1$, and 0 beyond.
+- **The price.** With a flat top, $\hat S$ is not guaranteed to be positive, unlike with the triangle. That matters little
+  here, since only $\hat S^2$ is used.
+
+**Choosing the bandwidth $M$ from the data.** The idea is to find the lag $m$ after which the autocorrelations
+$\hat \rho(k) = \hat R(k) / \hat R(0)$ are indistinguishable from noise:
+
+1. Call $\hat \rho(k)$ negligible if $|\hat \rho(k)| < 2 \sqrt{\log_{10}(T) / T}$. For uncorrelated data the standard deviation of
+   $\hat \rho(k)$ is about $1 / \sqrt{T}$, so for $T$ = 10813 this is a strict threshold of 4 standard deviations (0.039).
+2. Take $m$ as the smallest lag, starting from 1, such that the next 5 autocorrelations are all negligible. Asking
+   for 5 in a row avoids stopping at a single low value.
+3. Set $M = 2 m$. The flat part of $\lambda$ then covers exactly the lags up to $m$, and the lags from $m$ to $2 m$ are
+   phased out.
+
+The constants 2 and 5 are conventions recommended by the authors, not estimated.
+
+**Limits.** $M$ is at most $\sqrt{T} + 5$ (109 days for $T$ = 10813), so dependence beyond that is not seen and $b$ can come out
+too short when clusters last longer. $b$ itself is at least 1 and at most $\min(3 \sqrt{T}, T / 3)$.
 
 ### How well each interval covers: a simulation
 The script `docs/methods/sims/bootstrap_coverage.py` builds a case where the true rate is known. A calm and a
