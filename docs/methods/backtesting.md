@@ -83,7 +83,6 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
     given $F_{t-1}$. The cross terms vanish, so $\text{Var}(M_n) = E[ \sum_t p_t (1 - p_t) ]$: the predictable variance
     is an unbiased estimate of $\text{Var}(M_n)$.
     
-**ANR: Reviewed up to here (20-12-2026, 12:06 CET)**
 
 ## Kupiec proportion of failures (unconditional coverage)
 - **Goal.** Check whether the violation rate is the nominal one: are $x$ violations in $n$ days compatible with
@@ -108,8 +107,8 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
   It has an absolute minimum of 0 at $x/n = \alpha$.
   Under the null it is asymptotically $\chi^2(1)$, with one degree of freedom for the one free parameter $p$.
 - **Decision rule.** The p-value is the probability, under the null, of a statistic at least as large as the
-  observed one: $P(\chi^2(1) \ge \text{LR}_{\text{uc}})$. A *5% test* rejects when the p-value is below 5%, i.e. when
-  $\text{LR}_{\text{uc}} > 3.84$, the 95% quantile of $\chi^2(1)$. This 5% is the significance level: the probability of
+  observed one: $P(\chi^2(1) \ge \text{LR}_ {\text{uc}})$. A *5% test* rejects when the p-value is below 5%, i.e. when
+  $\text{LR}_ {\text{uc}} > 3.84$, the 95% quantile of $\chi^2(1)$. This 5% is the significance level: the probability of
   rejecting a correct forecast (type I error). It is a convention, unrelated to the VaR level $\alpha$, and the
   same 5% applies whether $\alpha$ is 1%, 2.5% or 5%.
 - Zero or all violations are handled with the convention $0 \ln 0 = 0$ (no NaN). Example: $x = 0$ gives
@@ -130,20 +129,68 @@ i.i.d. $\text{Bernoulli}(\alpha)$, and the count is $\text{Binomial}(n, \alpha)$
   is lower. Failing to reject is not evidence of correctness.
 
 ## Christoffersen independence and conditional coverage
-- Model the violation sequence as a first-order Markov chain with transition probabilities
-  $\pi_{01} = P(I_t = 1 | I_{t-1} = 0)$ and $\pi_{11} = P(I_t = 1 | I_{t-1} = 1)$. Null: $\pi_{01} = \pi_{11}$
-  (yesterday's violation tells nothing about today's).
-- $\text{LR}_ {\text{ind}}$ compares the likelihood under one common $\pi$ to the one with separate $\pi_{01}$, $\pi_{11}$;
-  $\chi^2(1)$. Inputs are the four transition counts $n_{00}, n_{01}, n_{10}, n_{11}$.
-- **What it catches**: violation clustering, typically volatility clustering that the method did not
-  track. A method with a long window reacts slowly after a shock, so one violation is followed by more
-  ($\pi_{11} \gg \pi_{01}$). Historical simulation with 1000 days is the textbook example.
-- It does not test the frequency. Constant violations (always or never) have $\text{LR}_{\text{ind}} = 0$.
-- Conditional coverage: $\text{LR}_ {\text{cc}} = \text{LR}_ {\text{uc}} + \text{LR}_ {\text{ind}}$, $\chi^2(2)$. It rejects when either part fails.
-- Empty cells (for example no violation ever followed by a violation) are handled with $0 \ln 0 = 0$; rows
-  with no observations contribute nothing.
-- This only sees dependence at lag 1. Clusters that come in on a weekly scale are partly picked up,
-  but it is not a general independence test.
+### Independence
+- **Goal.** Check whether violations cluster: does a violation today change the probability of one tomorrow?
+  It only looks at the timing, not the frequency, so it complements Kupiec. The typical cause of clustering is
+  volatility that the method does not track: with a long window it reacts slowly after a shock, so one
+  violation is followed by more. Historical simulation with 1000 days is the textbook example.
+- **Assumption.** The violations follow a first-order Markov chain: the probability of a violation depends on the
+  past only through the previous day,
+
+  $$\pi_{01} = P(I_t = 1 | I_{t-1} = 0), \qquad \pi_{11} = P(I_t = 1 | I_{t-1} = 1)$$
+
+  So the test only sees dependence at lag 1. Clusters on a weekly scale are partly picked up, but it is not a
+  general independence test.
+- **Statistic.** The null is $\pi_{01} = \pi_{11}$ (yesterday's violation tells nothing about today's); the alternative
+  leaves both free. Let $n_{ij}$ be the number of days in state $j$ that follow a day in state $i$ (1 is a violation,
+  0 is not). Given the first day, the log-likelihood of the sequence is
+
+  $$\ell(\pi_{01}, \pi_{11}) = n_{00} \ln(1-\pi_{01}) + n_{01} \ln \pi_{01} + n_{10} \ln(1-\pi_{11}) + n_{11} \ln \pi_{11}$$
+
+  - Its maximum with both free is at the observed frequencies, $\hat\pi_{01} = n_{01} / (n_{00} + n_{01})$ and
+    $\hat\pi_{11} = n_{11} / (n_{10} + n_{11})$.
+  - Its maximum under the null is at one common frequency, $\hat\pi = (n_{01} + n_{11}) / (n_{00} + n_{01} + n_{10} + n_{11})$.
+
+  The likelihood ratio statistic compares the two:
+
+  $$\text{LR}_{\text{ind}} = -2 [ \ell(\hat\pi, \hat\pi) - \ell(\hat\pi_{01}, \hat\pi_{11}) ]$$
+
+  It has a minimum of 0 at $\hat\pi_{01} = \hat\pi_{11}$. Under the null it is asymptotically $\chi^2(1)$: two free parameters
+  minus one. The level $\alpha$ does not appear, which is why the test says nothing about the frequency.
+- **Decision rule.** A 5% test rejects when $\text{LR}_{\text{ind}} > 3.84$. A rejection means that the two
+  probabilities differ; $\hat\pi_{11} > \hat\pi_{01}$ is clustering.
+- **Example.** IBM, historical simulation, $\alpha$ = 1%: $n_{00} = 10525$, $n_{01} = n_{10} = 139$,
+  $n_{11} = 9$. Then $\hat\pi_{01}$ = 1.3% and $\hat\pi_{11}$ = 6.1%: a violation is almost five times as likely the day
+  after another one. The statistic is 13.6 (p-value 0.0002), so independence is rejected.
+- Empty cells (for example no violation ever followed by a violation) are handled with $0 \ln 0 = 0$; rows with no
+  observations contribute nothing. If there are no violations, or only violations, the statistic is 0.
+- **Power of a 5% test at a violation rate of 1% with 9,000 days.** The test hinges on $n_{11}$, which is small: under
+  independence only about $n \alpha^2 = 0.9$ pairs of consecutive violations are expected. With 90 violations it rejects
+  when $n_{11} \ge 4$. Exact power with a 1%  violation rate over the whole sample depends on the true $\pi_{11}$ as:
+
+  | true $\pi_{11}$ | 2% | 3% | 4% | 5% | 6% | 8% | 10% |
+  |---|---|---|---|---|---|---|---|
+  | power | 0.13 | 0.33 | 0.53 | 0.70 | 0.82 | 0.94 | 0.98 |
+
+  So even when a violation is three times as likely after another one, the test misses it two times in three.
+  With counts this small the $\chi^2$ approximation is also poor: under independence the test rejects 2% of the
+  time, not 5%. Failing to reject does not imply independence.
+
+## Conditional coverage
+- **Goal.** Test both properties at once: the right frequency and no clustering.
+- **Statistic.** The null is $\pi_{01} = \pi_{11} = \alpha$; the alternative leaves both free. The two previous tests are
+  the two steps from one to the other (first free the common rate, then let it depend on yesterday), so
+  their statistics add up:
+
+  $$\text{LR}_ {\text{cc}} = \text{LR}_ {\text{uc}} + \text{LR}_ {\text{ind}}$$
+
+  Under the null it is asymptotically $\chi^2(2)$: two free parameters against none. (The sum is exact up to the
+  first day, which Kupiec counts and the Markov likelihood does not.)
+- **Decision rule.** A 5% test rejects when $\text{LR}_ {\text{cc}} > 5.99$, the 95% quantile of $\chi^2(2)$. A failure in one
+  part can be diluted by the other: with $\text{LR}_ {\text{uc}} = 5$ and $\text{LR}_ {\text{ind}} = 0$, Kupiec rejects but the
+  joint test does not. So read it together with the two separate tests, which also say which part fails.
+
+  **ANR: Reviewed up to here (26-12-2026, 22:21 CET)**
 
 ## Intervals for the violation rate when violations are dependent
 The tables give two 95% intervals for the violation rate: the Wilson interval (`rate_ci_low`, `rate_ci_high`)
