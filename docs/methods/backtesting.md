@@ -263,33 +263,32 @@ $\sum_t x_t / \sum_t n_t$.
 
 - **Circular block bootstrap** (Politis and Romano 1992). Draw $\lceil T / b \rceil$ start dates uniformly, take $b$
   consecutive dates from each (wrapping around the end of the sample), and recompute the rate. Repeat 2,000
-  times, and take the 2.5% and 97.5% percentiles.
-- **Resampling whole dates** keeps the dependence across symbols, of any form, because the 20 symbols of one
-  day always travel together. **Resampling blocks** keeps the dependence over time up to about lag $b$.
+  times, and take the 2.5% and 97.5% percentiles. Notice that the date blocks can overlap.
+- **Resampling whole dates** keeps the dependence across symbols. 
+- **Resampling blocks** keeps the dependence over time up to about lag $b$.
   Dependence beyond the block length is lost, which makes the interval too narrow.
-- With $b = 1$, only the cross-sectional dependence is kept. Comparing intervals with $b = 1$ and the full
-  block length separates the two effects.
 - **Block length.** $b$ is chosen automatically for each row, as explained in the next section. It is in the
   `bb_block` column.
+- With $b = 1$, only the cross-sectional dependence is kept. Comparing intervals with $b = 1$ and the full
+  block length separates the two effects.
 - The bootstrap is seeded (seed 0), so the tables are reproducible.
 
 ### Choosing the block length
-The rule is that of Politis and White (2004), with the correction of Patton, Politis and White (2009).
+The rule is that of [Politis and White (2004)](https://doi.org/10.1081/ETC-120028836) ([free preprint](https://mathweb.ucsd.edu/~politis/SBblock-revER.pdf)), with the
+correction of [Patton, Politis and White (2009)](https://doi.org/10.1080/07474930802459016).
 
 **Notation.**
-- $T$ is the number of days.
-- $z_t = x_t - p n_t$ is the number of violations on day $t$ minus the number expected from the long-run rate $p$. It has
-  mean 0. In practice $p$ is replaced by the observed rate.
-- $R(k) = \text{Cov}(z_t, z_{t+k}) = E[z_t z_{t+k}]$ is the *autocovariance at lag $k$*: how much the violations of one day vary
-  together with those $k$ days later. It is assumed to be the same for every $t$ (stationarity), and $R(-k) = R(k)$.
-- For a single symbol $z_t = I_t - p$, so $R(0) = p (1 - p)$ is the variance of $I_t$, and for $k \ge 1$
+- $T$: number of days.
+- $z_t = x_t - p n_t$: the number of violations on day $t$ minus the number expected from the long-run rate $p$. It has
+  mean 0. In practice, $p$ is replaced by the observed rate.
+- $R(k) = \text{Cov}(z_t, z_{t+k}) = E[z_t \thinspace z_{t+k}]$ is the *autocovariance at lag $k$*: how much the violations of one day vary
+  together with those $k$ days later. Assumed to be the same for every $t$ (stationarity), and $R(-k) = R(k)$.
+- For a single symbol $z_t = I_t - p$, so $R(0) = p (1 - p)$ is the variance of $I_t$, and for $k \ge 1$,
   $R(k) = P(I_t = 1, I_{t+k} = 1) - p^2$: how much more often two days at distance $k$ are both violations than if they were
   independent. Dividing by the variance gives the autocorrelation used above, $\rho_k = R(k) / R(0)$.
 
 
-  **ANR: Reviewed up to here (26-12-2026, 23:38 CET)**
-
-**What is being estimated.** The width of the interval depends on the *long-run variance*
+**What is being estimated.** The width of the interval depends on the *long-run variance*,
 
 $$S = \sum_{k=-\infty}^{\infty} R(k),$$
 
@@ -298,26 +297,26 @@ the expression found above. The bootstrap estimates $S$ implicitly, and $b$ cont
 
 - **Bias: $-G / b$, with $G = \sum_k |k| R(k)$.** Two days at distance $k$ fall in the same block only a fraction
   $1 - |k| / b$ of the time. Otherwise their covariance is lost. On average the bootstrap therefore gives
-  $\sum_k (1 - |k| / b) R(k) = S - G / b$. So $G$ measures how much covariance is lost at the block edges: each
-  covariance counts in proportion to its distance. It is large when the dependence reaches far.
-- **Variance: $D b / T$, with $D = \frac{4}{3} S^2$.** Longer blocks mean fewer of them (about $T / b$), so the estimate
+  $\sum_k (1 - |k| / b) R(k) = S - G / b$. So $G$ measures how much covariance is lost at the block edges. It is large when the dependence reaches far.
+- **Variance: $D \thinspace b / T$, with $D = \frac{4}{3} S^2$.** Longer blocks mean fewer of them (about $T / b$), so the estimate
   of $S$ is noisier. $D$ is the size of that noise. With separate blocks the factor would be 2, as for the
   variance of a normal sample; blocks that may start on any day overlap, which reduces it to 4/3.
 
-The mean squared error is the squared bias plus the variance, $G^2 / b^2 + D b / T$. Setting its derivative to zero
-gives
+The optimal value of the block size, $b$, comes from minimizing the mean squared error, which equals the squared bias plus the variance, $G^2 / b^2 + D b / T$. Its critical point is,
 
 $$b = \left( \frac{2 G^2}{D} \right)^{1/3} T^{1/3} = \left( \frac{3}{2} \left( \frac{G}{S} \right)^2 T \right)^{1/3}$$
 
-The second form is easier to read. $G / S$ is the average distance $|k|$ weighted by $R(k)$, i.e. the typical reach
+$G / S$ is the average distance $|k|$ weighted by $R(k)$, i.e. the typical reach
 of the dependence in days, and $b$ grows as its power 2/3. Example: IBM, historical simulation, $\alpha$ = 1%, has $b$ = 58 with
 $T$ = 10813, which corresponds to $G / S \approx 3.5$ days. The block is much longer than the typical reach because the bias
 only falls as $1 / b$.
 
-**Estimating $G$ and $S$: the kernel $\lambda$.** The true $R(k)$ is unknown. It is estimated from the data by the sample
+**Estimating $G$ and $S$: the kernel $\lambda$.** 
+
+The true $R(k)$ is unknown. It is estimated from the data by the sample
 autocovariance, for $k \ge 0$,
 
-$$\hat R(k) = \frac{1}{T} \sum_{t=1}^{T-k} z_t z_{t+k}, \qquad \hat R(-k) = \hat R(k)$$
+$$\hat R(k) = \frac{1}{T} \sum_{t=1}^{T-k} z_t \thinspace z_{t+k}, \qquad \hat R(-k) = \hat R(k)$$
 
 These estimates cannot simply be summed over all lags: each carries noise of similar size, and at long lags there is
 nothing else. So each lag gets a weight $\lambda(k / M)$. The function $\lambda$ is called the *kernel*, and $M$, the lag at which
@@ -325,14 +324,14 @@ the weights reach zero, the *bandwidth*:
 
 $$\hat G = \sum_{|k| \le M} \lambda(k / M) |k| \hat R(k), \qquad \hat S = \sum_{|k| \le M} \lambda(k / M) \hat R(k), \qquad \hat D = \frac{4}{3} \hat S^2$$
 
-- **What $\lambda$ needs.** It must be symmetric, because $R$ is; bounded, with $\lambda(0) = 1$; and zero beyond 1, to cut off
-  the noise. The rule also asks for a *flat top*: $\lambda = 1$ on a whole interval around 0.
-- **Why the flat top.** A kernel that decreases from the start, such as the triangle $1 - |t|$, shrinks the short
-  lags, where the signal is. That adds a bias even when the dependence is short. With a flat top, those lags
-  enter at full weight, and the only bias comes from the lags beyond the flat part.
-- **The one used here** is the trapezoid: $\lambda(t) = 1$ for $|t| \le 1/2$, $2 (1 - |t|)$ for $1/2 < |t| \le 1$, and 0 beyond.
-- **The price.** With a flat top, $\hat S$ is not guaranteed to be positive, unlike with the triangle. That matters little
-  here, since only $\hat S^2$ is used.
+**Requirements on $\lambda$.** 
+- Symmetric, because $R$ is.
+- Bounded, with $\lambda(0) = 1$; and zero beyond 1, to cut off
+  the noise. 
+- With a *flat top*: $\lambda = 1$ on a whole interval around 0. If the kernel decreased from the start, such as the triangle $1 - |t|$, it'd shrink the short lags, where the signal is. That adds a bias even when the dependence is short. With a flat top, those lags enter at full weight, and the only bias comes from the lags beyond the flat part. The flat top has the price of a $\hat S$ not guaranteed to be positive, unlike with the triangle. That matters little here, since only $\hat S^2$ is used.
+
+**The kernel in this project** is the trapezoid: $\lambda(t) = 1$ for $|t| \le 1/2$, $2 (1 - |t|)$ for $1/2 < |t| \le 1$, and 0 beyond.
+
 
 **Choosing the bandwidth $M$ from the data.** The idea is to find the lag $m$ after which the autocorrelations
 $\hat \rho(k) = \hat R(k) / \hat R(0)$ are indistinguishable from noise:
@@ -344,12 +343,15 @@ $\hat \rho(k) = \hat R(k) / \hat R(0)$ are indistinguishable from noise:
 3. Set $M = 2 m$. The flat part of $\lambda$ then covers exactly the lags up to $m$, and the lags from $m$ to $2 m$ are
    phased out.
 
-The constants 2 and 5 are conventions recommended by the authors, not estimated.
+The constants 2 and 5 are practical values recommended by [Politis and White (2004, footnote c)](https://doi.org/10.1081/ETC-120028836), not estimated from
+the data. They warn that $m$ can be sensitive to them, and suggest looking at the plot of $\hat \rho(k)$ when the
+result is unusually large.
 
-**Limits.** $M$ is at most $\sqrt{T} + 5$ (109 days for $T$ = 10813), so dependence beyond that is not seen and $b$ can come out
-too short when clusters last longer. $b$ itself is at least 1 and at most $\min(3 \sqrt{T}, T / 3)$.
+**Limits.** Two caps keep the rule from giving extreme values. They are rules of thumb from [Andrew Patton's code](https://web.archive.org/web/20260611105146/https://public.econ.duke.edu/~ap172/opt_block_length_REV_dec07.txt) (archived copy) for this method, and used by others too.
+- $M \le \sqrt{T} + 5$, which is 109 days for $T$ = 10813. Dependence beyond that is not seen, so $b$ can come out too short when clusters last longer.
+- $b \le \min(3 \sqrt{T}, T / 3)$, which is 312 days for $T$ = 10813. The second term only matters for very short samples ($T < 81$). Also $b \ge 1$, since a block has at least one day.
 
-### How well each interval covers: a simulation
+### How well each interval covers
 The script `docs/methods/sims/bootstrap_coverage.py` builds a case where the true rate is known. A calm and a
 turbulent volatility regime ($\sigma = 1$ and $\sigma = 2.5$) alternate as a Markov chain shared by all symbols. Shocks are
 normal, with correlation 0.4 across symbols. The forecast is the constant 5% quantile of the stationary
@@ -357,7 +359,13 @@ return distribution, so the violation probability is exactly 5% on every day for
 violations cluster in the turbulent regime and coincide across symbols. $T$ = 10,000 days and 600
 replications, so the Monte Carlo standard error of a 95% coverage is 0.9 points.
 
-Regimes with mean durations of 100 days (calm) and 30 days (turbulent):
+For each replication, the four intervals are computed at the 95% level. The tables summarise them with two numbers:
+
+- **Coverage of 5%**: the share of the 600 replicas whose interval contains the true rate, 5%.
+- **Mean half-width**: half-length of the interval, averaged over the replicas, in
+  percentage points.
+
+**Regimes with mean durations of 100 days (calm) and 30 days (turbulent):**
 
 | setting | interval | coverage of 5% | mean half-width (pts) |
 |---|---|---|---|
@@ -370,7 +378,7 @@ Regimes with mean durations of 100 days (calm) and 30 days (turbulent):
 | 20 symbols | bootstrap, block 20 | 76.5% | 0.57 |
 | 20 symbols | bootstrap, automatic block (median 167) | 94.3% | 0.88 |
 
-Regimes with mean durations of 500 and 150 days:
+**Regimes with mean durations of 500 and 150 days:**
 
 | setting | interval | coverage of 5% | mean half-width (pts) |
 |---|---|---|---|
@@ -385,7 +393,7 @@ Regimes with mean durations of 500 and 150 days:
 
 What this shows:
 
-- **Wilson fails badly** for a rate that is exactly right: it covers 5% in 6% to 57% of the samples instead
+- **Wilson fails badly**: it covers 5% in 6%-57% of the samples instead
   of 95%. Equivalently, Kupiec rejects the right rate most of the time. Pooling makes this worse: twenty times
   more symbol-days narrow the Wilson interval by a factor of about 4.5, while the information grows much
   less, because the symbols breach together.
@@ -394,13 +402,11 @@ What this shows:
 - **Fixed 20-day blocks** are too short for regimes that last months.
 - **The automatic block** comes close to 95% (91% to 94%) when the regimes last weeks to months. With regimes
   that last more than a year it reaches about 85%: with blocks of about 250 days there are only about 40 blocks
-  in the sample, and the dependence beyond one block is lost. So the bootstrap interval is still somewhat too
-  narrow when the dependence is very persistent. Read it as a lower bound on the uncertainty, not as exact.
+  in the sample, and the dependence beyond one block is lost. So the bootstrap interval is still too
+  narrow when the dependence is very persistent, as expected from the limits.
 - **On this project's data,** the automatic block lengths are long, often about a year for the pooled rows.
   The interval widths keep growing with the block length, without levelling off, up to a year. That is the
-  signature of long-range dependence in the violations: a 1000-day window adapts slowly to volatility regimes
-  that last years. The data is closer to the second scenario than to the first, so the bootstrap intervals
-  in the tables are likely still a little narrow. The report gives the numbers.
+  signature of long-range dependence in the violations. 
 
 ### Reading the two intervals together
 - `alpha_in_ci` and `alpha_in_bb` both True: no evidence against $\alpha$.
@@ -416,23 +422,22 @@ What this shows:
 Coverage tests answer "is the forecast calibrated?". They cannot rank two calibrated forecasts, and a
 constant unconditional quantile also passes Kupiec. A **scoring rule** compares forecasts directly.
 
-- **Pinball loss** of $q_t = -\text{VaR}_ t$: $\rho_\alpha(r - q) = (\alpha - 1[r < q]) (r - q)$. Under-prediction
+- **Pinball loss**, $\rho_\alpha$, of $q_t = -\text{VaR}_ t$: 
+  - $\rho_\alpha(r - q) = (\alpha - 1[r < q]) (r - q)$. Under-prediction
   of a loss is penalised with weight $1 - \alpha$, over-prediction with weight $\alpha$.
-- **Proper** (in fact consistent for the $\alpha$-quantile): $E[\rho_\alpha(Y - q)]$ is minimised at the true
+  - **Proper**: $E[\rho_\alpha(Y - q)]$ is minimised at the true
   $\alpha$-quantile of $Y$, because its derivative in $q$ is $F(q) - \alpha$, which is zero at the quantile, negative
-  below and positive above (convex, so a unique minimum when $F$ is strictly increasing). Reporting
-  anything else costs expected loss. A forecaster cannot gain by hedging. The test suite verifies the
-  argmin on simulated data.
-- **Example.** $\alpha$ = 5%, VaR = 2%, so $q = -0.02$. A day with $r = -0.05$ is a violation and costs
+  below and positive above (convex, so a unique minimum when $F$ is strictly increasing). A forecaster cannot gain by hedging.
+  - **Example.** $\alpha$ = 5%, VaR = 2%, so $q = -0.02$. A day with $r = -0.05$ is a violation and costs
   $0.95 \times 0.03 = 0.0285$; a day with $r = +0.01$ costs $0.05 \times 0.03 = 0.0015$. Per unit of distance a violation
   costs $(1 - \alpha) / \alpha = 19$ times more, and that 19:1 balance is what puts the minimum at the
   5% quantile.
-- **How much a wrong forecast costs.** Integrating the derivative from the true quantile $q^\ast$ to a
+  - **How much a wrong forecast costs.** Integrating the derivative from the true quantile $q^\ast$ to a
   forecast $q$ gives the exact excess expected loss:
 
   $$E[\rho_\alpha(Y - q)] - E[\rho_\alpha(Y - q^\ast)] = \int_{q^\ast}^{q} (F(x) - \alpha) dx \approx \frac{1}{2} f(q^\ast) (q - q^\ast)^2$$
 
-  It is quadratic in the error near $q^\ast$: small errors cost little, large ones a lot.
+
 - **Fissler-Ziegel FZ0**: the quantile alone is not enough for ES, because ES is not elicitable on its
   own, but the pair (VaR, ES) is. With $v = -\text{VaR}$, $e = -\text{ES}$ (both negative):
 
@@ -441,10 +446,7 @@ constant unconditional quantile also passes Kupiec. A **scoring rule** compares 
   This is the FZ0 member of Patton, Ziegel and Chen (2019), strictly consistent for (quantile, ES) and
   homogeneous of degree 0, so scores are comparable across volatility regimes. Lower is better; values
   are negative because of the $\log(-e)$ term, so only differences matter. It needs $\text{ES} > 0$.
-  Pinball and FZ0 are only defined for methods that report the necessary columns: `fz0` is empty for VaR-only
-  methods.
-- Pinball depends on the volatility level of the symbol. Compare methods within a symbol, never levels
-  between symbols.
+  Pinball and FZ0 are only defined for methods that report the necessary columns: `fz0` is empty for VaR-only methods.
 
 ### Coverage and pinball can disagree
 The coverage tests ask "is the violation rate right?". Pinball asks "how close is the forecast to the true
@@ -459,8 +461,10 @@ methods differently:
   may catch the clustering of its violations.
 
 So a method can over-violate and still have the lowest pinball loss, if it tracks the changes in volatility
-better than the others. This is the pattern to check before reading a pinball ranking as "the best risk
-forecast": report the violation rate next to it, and test the pinball differences with Diebold-Mariano.
+better than the others. This is the pattern to check before reading a pinball ranking: report the violation rate next to it, and test the pinball differences with Diebold-Mariano.
+
+  **ANR: Reviewed up to here (27-12-2026, 15:43 CET)**
+
 
 ## Diebold-Mariano
 - For methods A and B on the same symbol and $\alpha$, $d_t = L_{A,t} - L_{B,t}$ with $L$ the pinball loss.
